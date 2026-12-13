@@ -1,0 +1,58 @@
+name: Publish to NuGet
+
+on:
+  push:
+    tags:
+      - 'nuget/*'
+  workflow_dispatch:
+
+jobs:
+  publish:
+    name: Build, Test and Publish to NuGet
+    runs-on: ubuntu-latest
+    environment: nuget-release
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Verify tag matches Solution.csproj version
+        if: startsWith(github.ref, 'refs/tags/nuget/')
+        shell: bash
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#nuget/}"
+          TAG_VERSION="${TAG_VERSION#v}"
+          CSPROJ_VERSION="$(dotnet msbuild -getProperty:Version Solution.csproj | tr -d '\r\n ')"
+          echo "Tag version:    $TAG_VERSION"
+          echo "csproj version: $CSPROJ_VERSION"
+          if [ "$TAG_VERSION" != "$CSPROJ_VERSION" ]; then
+            echo "::error::Version mismatch: tag '$GITHUB_REF_NAME' ($TAG_VERSION) does not match Solution.csproj ($CSPROJ_VERSION)."
+            exit 1
+          fi
+
+      - name: Restore, Build and Test
+        run: dotnet test Solution.Tests/Solution.Tests.csproj -c Release
+
+      - name: Pack NuGet package
+        run: dotnet pack Solution.csproj -c Release --no-restore --output ./nupkgs
+
+      - name: NuGet Login (OIDC)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Push to NuGet.org
+        run: |
+          dotnet nuget push ./nupkgs/*.nupkg \
+            --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
