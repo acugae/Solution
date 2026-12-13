@@ -13,8 +13,8 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Authors>Gaetano Acunzo</Authors>
     <Product>Solution</Product>
-	<AssemblyVersion>1.0.35</AssemblyVersion>
-	<AssemblyFileVersion>1.0.35</AssemblyFileVersion>
+	<AssemblyVersion>1.2.2</AssemblyVersion>
+	<AssemblyFileVersion>1.2.2</AssemblyFileVersion>
 	<PackageProjectUrl>https://www.nuget.org/packages/Solution</PackageProjectUrl>
 	<RepositoryType>git</RepositoryType>
 	<PackageIcon>Logo.png</PackageIcon>
@@ -22,7 +22,14 @@
 	<RepositoryUrl>https://github.com/acugae/Solution</RepositoryUrl>
 	<PackageTags>Data, Database, Reflection, XLS, FTP, SFTP, PDF, Zip, Pipe, FileManeger, Security, Json, XML, CRUD</PackageTags>
 	<AssemblyName>Solution</AssemblyName>
-	<RootNamespace>Solution</RootNamespace>  
+	<RootNamespace>Solution</RootNamespace>
+	<Configurations>Debug;Release;SolutionDebug</Configurations>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'SolutionDebug'">
+	<DebugSymbols>true</DebugSymbols>
+	<DebugType>portable</DebugType>
+	<Optimize>false</Optimize>
+	<DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <None Remove=".gitattributes" />
@@ -39,18 +46,18 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="iTextSharp.LGPLv2.Core" Version="3.8.7" />
-    <PackageReference Include="log4net" Version="3.5.0" />
+    <PackageReference Include="iTextSharp.LGPLv2.Core" Version="3.8.8" />
+    <PackageReference Include="log4net" Version="3.6.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.14" />
-    <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0-preview.5.26302.115" />
-    <PackageReference Include="MySqlConnector" Version="2.6.2" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageReference Include="MySqlConnector" Version="3.0.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageReference Include="Npgsql" Version="10.0.3" />
+    <PackageReference Include="Npgsql" Version="11.0.0" />
     <PackageReference Include="NPOI" Version="2.8.1" />
-    <PackageReference Include="SSH.NET" Version="2026.0.0" />
-    <PackageReference Include="System.DirectoryServices" Version="10.0.14" />
-    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.14" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+    <PackageReference Include="System.DirectoryServices" Version="11.0.1" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>
