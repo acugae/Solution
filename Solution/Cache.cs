@@ -391,7 +391,6 @@ public class Cache<T> : Dictionary<CacheKey, CacheValue<T>>, IDisposable
                     return;
                 }
             }
-            Logger.WriteLine("StartService:cCache: Adding Value = " + Value.Value.ToString(), Logger.TipoLog.Debug);
             base.Add(Key, Value);
             //still newSize computing because after recycler currentSize could be changed
             newSize = CurrentSize + Value.Size;
@@ -448,7 +447,6 @@ public class Cache<T> : Dictionary<CacheKey, CacheValue<T>>, IDisposable
                     base.Remove(Key);
                     //Add the same key with the new timestamp
                     base.Add(Key, TmpValue);
-                    Logger.WriteLine("StartService:cCache: getting Value = " + Value.ToString(), Logger.TipoLog.Debug);
                 }
                 else
                 {
@@ -533,6 +531,14 @@ public class Cache<T> : Dictionary<CacheKey, CacheValue<T>>, IDisposable
 
 public static class Binary
 {
+    private static readonly System.Text.Json.JsonSerializerOptions CachedJsonOptions = new()
+    {
+        PropertyNamingPolicy = null,
+        WriteIndented = false,
+        AllowTrailingCommas = true,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
     /// <summary>
     /// Convert an object to a Byte Array.
     /// </summary>
@@ -541,7 +547,7 @@ public static class Binary
         if (objData == null)
             return default;
 
-        return Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(objData, GetJsonSerializerOptions()));
+        return System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(objData, CachedJsonOptions);
     }
 
     /// <summary>
@@ -549,20 +555,9 @@ public static class Binary
     /// </summary>
     public static T ByteArrayToObject<T>(byte[] byteArray)
     {
-        if (byteArray == null || !byteArray.Any())
+        if (byteArray == null || byteArray.Length == 0)
             return default;
 
-        return System.Text.Json.JsonSerializer.Deserialize<T>(byteArray, GetJsonSerializerOptions());
-    }
-
-    private static System.Text.Json.JsonSerializerOptions GetJsonSerializerOptions()
-    {
-        return new System.Text.Json.JsonSerializerOptions()
-        {
-            PropertyNamingPolicy = null,
-            WriteIndented = true,
-            AllowTrailingCommas = true,
-            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-        };
+        return System.Text.Json.JsonSerializer.Deserialize<T>(byteArray, CachedJsonOptions);
     }
 }

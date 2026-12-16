@@ -9,8 +9,9 @@ namespace Solution.Security;
 public static class InputGuard
 {
     private static readonly Regex DangerousSqlFragmentRegex = new(
-        @"(;|--|\*/|/\*|\b(DROP|TRUNCATE|ALTER|CREATE|EXEC|EXECUTE|MERGE|GRANT|REVOKE|DENY|SHUTDOWN|WAITFOR|OPENROWSET|OPENDATASOURCE|BULK\s+INSERT|XP_[A-Z0-9_]+|SP_[A-Z0-9_]+)\b)",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        @"(;|--|\*/|/\*|#|\b(DROP|TRUNCATE|ALTER|CREATE|EXEC|EXECUTE|MERGE|GRANT|REVOKE|DENY|SHUTDOWN|WAITFOR|OPENROWSET|OPENDATASOURCE|BULK\s+INSERT|UNION|SELECT|INSERT|UPDATE|DELETE|SLEEP|PG_SLEEP|BENCHMARK|LOAD_FILE|INTO\s+OUTFILE|INTO\s+DUMPFILE|XP_[A-Z0-9_]+|SP_[A-Z0-9_]+)\b)",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(200));
 
     /// <summary>
     /// Valida e quota un identificatore SQL (tabella o colonna, anche nel formato schema.tabella).
@@ -83,15 +84,48 @@ public static class InputGuard
             throw new ArgumentNullException(nameof(allowedBaseDirectory));
 
         string baseFull = Path.GetFullPath(allowedBaseDirectory);
+        if (Directory.Exists(baseFull))
+        {
+            var baseTarget = Directory.ResolveLinkTarget(baseFull, returnFinalTarget: true);
+            if (baseTarget != null)
+                baseFull = Path.GetFullPath(baseTarget.FullName);
+        }
         if (!Path.EndsInDirectorySeparator(baseFull))
             baseFull += Path.DirectorySeparatorChar;
 
-        string targetFull = Path.GetFullPath(path);
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        string candidatePath = Path.IsPathRooted(path) ? path : Path.Combine(baseFull, path);
+        string targetFull = Path.GetFullPath(candidatePath);
+        var comparison = (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
         string baseNoSep = baseFull.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
         if (!targetFull.Equals(baseNoSep, comparison) && !targetFull.StartsWith(baseFull, comparison))
             throw new UnauthorizedAccessException($"Path '{path}' is outside the allowed directory.");
+
+        // Risoluzione symlink / junction per prevenire bypass del containment
+        string? probe = targetFull;
+        while (!string.IsNullOrEmpty(probe))
+        {
+            FileSystemInfo? resolved = null;
+            if (File.Exists(probe))
+                resolved = File.ResolveLinkTarget(probe, returnFinalTarget: true);
+            else if (Directory.Exists(probe))
+                resolved = Directory.ResolveLinkTarget(probe, returnFinalTarget: true);
+
+            if (resolved != null)
+            {
+                string resolvedFull = Path.GetFullPath(resolved.FullName);
+                if (!resolvedFull.Equals(baseNoSep, comparison) && !resolvedFull.StartsWith(baseFull, comparison))
+                    throw new UnauthorizedAccessException($"Path '{path}' resolves outside the allowed directory via symlink.");
+                break;
+            }
+
+            if (probe.Equals(baseNoSep, comparison))
+                break;
+
+            probe = Path.GetDirectoryName(probe);
+        }
 
         return targetFull;
     }
@@ -119,6 +153,8 @@ public static class InputGuard
 
         foreach (var allowed in allowedBaseTypesOrInterfaces)
         {
+            if (allowed is null)
+                continue;
             if (allowed.IsAssignableFrom(type) && !type.IsAbstract && !type.IsInterface)
                 return type;
         }

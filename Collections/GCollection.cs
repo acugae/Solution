@@ -10,6 +10,7 @@ public class GCollection<K, V> : ISerializable
     public event ParamEventHandler OnAdd;
     public event ParamEventHandler OnRemove;
     public event ParamEventHandler OnRemoveFromIndex;
+    private readonly object _syncRoot = new();
     List<K> arKeys = new List<K>();
     Dictionary<K, V> htColl = new Dictionary<K, V>();
     /// <summary>
@@ -19,7 +20,7 @@ public class GCollection<K, V> : ISerializable
     {
         get
         {
-            lock (this)
+            lock (_syncRoot)
             {
                 if (arKeys == null || htColl == null)
                     return 0;
@@ -33,13 +34,10 @@ public class GCollection<K, V> : ISerializable
     private GCollection(SerializationInfo info, StreamingContext context)
     {
         ReflectionManager oR = new ReflectionManager();
-        //byte[] bhtColl = new byte[2];
-        //byte[] bhtColl = (byte[])info.GetValue("htColl", bhtColl.GetType());
         byte[] bhtColl = (byte[])info.GetValue("htColl", typeof(byte[]));
-        htColl = (Dictionary<K, V>)oR.BinaryDeserialize(bhtColl);
-        //arKeys = (List<K>)info.GetValue("arKeys", typeof(List<K>));
+        htColl = oR.BinaryDeserialize<Dictionary<K, V>>(bhtColl) ?? new Dictionary<K, V>();
         byte[] barKeys = (byte[])info.GetValue("arKeys", typeof(byte[]));
-        arKeys = (List<K>)oR.BinaryDeserialize(barKeys);
+        arKeys = oR.BinaryDeserialize<List<K>>(barKeys) ?? new List<K>();
     }
     /// <summary>
     /// Serializza l'istenza con i dati necessari.
@@ -55,48 +53,59 @@ public class GCollection<K, V> : ISerializable
     /// <summary>
     /// Viene restituita la chiave per l'indice specificato.
     /// </summary>
-    /// <param name="index">Indice per cui Ë necessario che sia restituita una chiave.</param>
+    /// <param name="index">Indice per cui √® necessario che sia restituita una chiave.</param>
     /// <returns>La chiave selezionata.</returns>
     public K GetKey(int index)
     {
-        return arKeys[index];
+        lock (_syncRoot)
+        {
+            return arKeys[index];
+        }
     }
     /// <summary>
     /// Viene restituito il valore per l'indice specificato.
     /// </summary>
-    /// <param name="index">Indice per cui Ë necessario che sia restituito un valore.</param>
+    /// <param name="index">Indice per cui √® necessario che sia restituito un valore.</param>
     /// <returns>Il valore selezionato.</returns>
     public V GetValue(int index)
     {
-        return this[arKeys[index]];
+        lock (_syncRoot)
+        {
+            return htColl[arKeys[index]];
+        }
     }
     /// <summary>
     /// Viene restituito l'indice per la chiave specificata.
     /// </summary>
-    /// <param name="key">Chiave per cui Ë necessario che sia restituito l'indice.</param>
+    /// <param name="key">Chiave per cui √® necessario che sia restituito l'indice.</param>
     /// <returns>L'indice selezionato.</returns>
     public int GetIndex(K key)
     {
-        return arKeys.IndexOf(key);
+        lock (_syncRoot)
+        {
+            return arKeys.IndexOf(key);
+        }
     }
     /// <summary>
     /// Viene restituito il valore per la chiave specificata.
     /// </summary>
-    /// <param name="key">Chiave per cui Ë necessario che sia restituito il valore.</param>
+    /// <param name="key">Chiave per cui √® necessario che sia restituito il valore.</param>
     /// <returns>Valore selezionato.</returns>
     public V this[K Key]
     {
         get
         {
-            lock (this)
+            lock (_syncRoot)
             {
                 return htColl[Key];
             }
         }
         set
         {
-            lock (this)
+            lock (_syncRoot)
             {
+                if (!htColl.ContainsKey(Key))
+                    arKeys.Add(Key);
                 htColl[Key] = value;
             }
         }
@@ -114,7 +123,7 @@ public class GCollection<K, V> : ISerializable
         }
     }
     /// <summary>
-    /// Inizializza una nuova istanza vuota della classe, con la capacit‡ iniziale specificata.
+    /// Inizializza una nuova istanza vuota della classe, con la capacit√† iniziale specificata.
     /// </summary>
     public GCollection(int capacity)
     {
@@ -141,7 +150,7 @@ public class GCollection<K, V> : ISerializable
     /// <param name="Key">Chivae</param>
     /// <param name="Obj">Valore</param>
     /// <param name="sOperation">Operazioni possibili "add, remove"</param>
-    /// <returns>True se l'operazione Ë andata a buon fine, False altrimenti.</returns>
+    /// <returns>True se l'operazione √® andata a buon fine, False altrimenti.</returns>
     public bool AdavancedOperator(K Key, V Obj, string sOperation)
     {
         lock (this)
@@ -202,7 +211,7 @@ public class GCollection<K, V> : ISerializable
         lock (this)
         {
             if (htColl.ContainsKey(Key))
-                throw new Exception("Chiave gi‡ presente");
+                throw new Exception("Chiave gi√† presente");
             htColl.Add(Key, Obj);
             arKeys.Add(Key);
             if (OnAdd != null)
@@ -249,7 +258,7 @@ public class GCollection<K, V> : ISerializable
         lock (this)
         {
             if (htColl.ContainsKey(Key))
-                throw new Exception("Chiave gi‡ presente");
+                throw new Exception("Chiave gi√† presente");
             htColl.Add(Key, Obj);
             arKeys.Insert(index, Key);
             if (OnAdd != null)

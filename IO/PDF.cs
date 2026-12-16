@@ -124,41 +124,29 @@ public class PDF
         }
     }
 
-    public List<string> GetFields(string sFilename)
+    public List<string>? GetFields(string sFilename)
     {
         List<string> oList = new List<string>();
         if (!File.Exists(sFilename))
             return null;
-        PdfReader reader = new PdfReader(sFilename);
-
-        //StreamWriter oWriter = new StreamWriter(sFilename + ".pdf");
-        //MemoryStream oWriter = new MemoryStream();
-        //PdfStamper pdfStamper = new PdfStamper(reader, oWriter.BaseStream);
-        //
-
+        using PdfReader reader = new PdfReader(sFilename);
         AcroFields oFieldsPDf = reader.AcroFields;
-        //oFieldsPDf.GenerateAppearances = false;
         foreach (KeyValuePair<string, AcroFields.Item> oItem in oFieldsPDf.Fields)
         {
             oList.Add(oItem.Key);
         }
-        //pdfStamper.Close();
-        reader.Close();
         return oList;
     }
 
     public List<string> GetFields(byte[] oFilePDF)
     {
         List<string> oList = new List<string>();
-        PdfReader reader = new PdfReader(oFilePDF);
+        using PdfReader reader = new PdfReader(oFilePDF);
         AcroFields oFieldsPDf = reader.AcroFields;
-        //oFieldsPDf.GenerateAppearances = false;
         foreach (KeyValuePair<string, AcroFields.Item> oItem in oFieldsPDf.Fields)
         {
             oList.Add(oItem.Key);
         }
-        //pdfStamper.Close();
-        reader.Close();
         return oList;
     }
 
@@ -167,10 +155,9 @@ public class PDF
     {
         if (!File.Exists(sFileInput))
             return;
-        PdfReader reader = new PdfReader(sFileInput);
-        StreamWriter oWriter = new StreamWriter(sFileOutput);
-        PdfStamper pdfStamper = new PdfStamper(reader, oWriter.BaseStream);
-        //
+        using PdfReader reader = new PdfReader(sFileInput);
+        using FileStream outputStream = new FileStream(sFileOutput, FileMode.Create, FileAccess.Write, FileShare.None);
+        using PdfStamper pdfStamper = new PdfStamper(reader, outputStream);
         AcroFields oFieldsPDf = pdfStamper.AcroFields;
         oFieldsPDf.GenerateAppearances = true;
         foreach (KeyValuePair<string, AcroFields.Item> oItem in oFieldsPDf.Fields)
@@ -178,157 +165,119 @@ public class PDF
             if (oFileds.ContainsKey(oItem.Key))
             {
                 oFieldsPDf.SetField(oItem.Key, oFileds[oItem.Key]);
-                //oFieldsPDf.SetFieldProperty(oItem.Key, "setfflags", PdfFormField.FF_READ_ONLY, null);
-
             }
         }
         pdfStamper.FormFlattening = true;
-        pdfStamper.Close();
-        reader.Close();
     }
 
     public void WriteImage(string sFileInput, string sFileOutput, SkiaSharp.SKBitmap oImage, float x, float y)
     {
-        using (Stream inputPdfStream = new FileStream(sFileInput, FileMode.Open, FileAccess.Read, FileShare.Read))
-        using (Stream outputPdfStream = new FileStream(sFileOutput, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            var reader = new PdfReader(inputPdfStream);
-            var stamper = new PdfStamper(reader, outputPdfStream);
-            var pdfContentByte = stamper.GetOverContent(1);
-            iTextSharp.text.Image oI = iTextSharp.text.Image.GetInstance(oImage, iTextSharp.text.BaseColor.White);
-            oI.SetAbsolutePosition(x, y);
-            pdfContentByte.AddImage(oI);
-            stamper.Close();
-        }
+        using Stream inputPdfStream = new FileStream(sFileInput, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using Stream outputPdfStream = new FileStream(sFileOutput, FileMode.Create, FileAccess.Write, FileShare.None);
+        using var reader = new PdfReader(inputPdfStream);
+        using var stamper = new PdfStamper(reader, outputPdfStream);
+        var pdfContentByte = stamper.GetOverContent(1);
+        iTextSharp.text.Image oI = iTextSharp.text.Image.GetInstance(oImage, iTextSharp.text.BaseColor.White);
+        oI.SetAbsolutePosition(x, y);
+        pdfContentByte.AddImage(oI);
     }
 
     public void MergeFiles(string destinationFile, string[] sourceFiles)
     {
+        if (sourceFiles == null || sourceFiles.Length == 0)
+            throw new ArgumentException("At least one source PDF file is required.", nameof(sourceFiles));
 
+        var readers = new List<PdfReader>(sourceFiles.Length);
         try
         {
-            int f = 0;
-            // we create a reader for a certain document
-            PdfReader reader = new PdfReader(sourceFiles[f]);
-
-            // we retrieve the total number of pages
+            PdfReader reader = new PdfReader(sourceFiles[0]);
+            readers.Add(reader);
             int n = reader.NumberOfPages;
 
-            //Console.WriteLine("There are " + n + " pages in the original file.");
-            // step 1: creation of a document-object
-            Document document = new Document(reader.GetPageSizeWithRotation(1));
-            // step 2: we create a writer that listens to the document
-            PdfWriter writer = PdfWriter.GetInstance(document, new FileStream(destinationFile, FileMode.Create));
-            // step 3: we open the document
+            using FileStream fs = new FileStream(destinationFile, FileMode.Create, FileAccess.Write, FileShare.None);
+            using Document document = new Document(reader.GetPageSizeWithRotation(1));
+            using PdfWriter writer = PdfWriter.GetInstance(document, fs);
             document.Open();
             PdfContentByte cb = writer.DirectContent;
-            PdfImportedPage page;
-            int rotation;
-            // step 4: we add content
+
+            int f = 0;
             while (f < sourceFiles.Length)
             {
-                int i = 0;
-                while (i < n)
+                for (int i = 1; i <= n; i++)
                 {
-                    i++;
-
                     document.SetPageSize(reader.GetPageSizeWithRotation(i));
                     document.NewPage();
-                    page = writer.GetImportedPage(reader, i);
-                    rotation = reader.GetPageRotation(i);
+                    PdfImportedPage page = writer.GetImportedPage(reader, i);
+                    int rotation = reader.GetPageRotation(i);
                     if (rotation == 90 || rotation == 270)
-                    {
                         cb.AddTemplate(page, 0, -1f, 1f, 0, 0, reader.GetPageSizeWithRotation(i).Height);
-
-
-                    }
                     else
-                    {
                         cb.AddTemplate(page, 1f, 0, 0, 1f, 0, 0);
-
-                    }
-                    //Console.WriteLine("Processed page " + i);
                 }
                 f++;
                 if (f < sourceFiles.Length)
                 {
                     reader = new PdfReader(sourceFiles[f]);
-                    // we retrieve the total number of pages
+                    readers.Add(reader);
                     n = reader.NumberOfPages;
-                    //Console.WriteLine("There are " + n + " pages in the original file.");
                 }
             }
-            // step 5: we close the document
             document.Close();
         }
-        catch (Exception e)
+        finally
         {
-            throw e;
+            foreach (var r in readers)
+                r.Close();
         }
     }
 
     public byte[] MergeFiles(List<byte[]> sourceFiles)
     {
-        MemoryStream mergeStream = new MemoryStream();
+        if (sourceFiles == null || sourceFiles.Count == 0)
+            throw new ArgumentException("At least one source PDF document is required.", nameof(sourceFiles));
+
+        var readers = new List<PdfReader>(sourceFiles.Count);
+        using MemoryStream mergeStream = new MemoryStream();
         try
         {
-            int f = 0;
-            // we create a reader for a certain document
-            PdfReader reader = new PdfReader(sourceFiles[f]);
-
-            // we retrieve the total number of pages
+            PdfReader reader = new PdfReader(sourceFiles[0]);
+            readers.Add(reader);
             int n = reader.NumberOfPages;
 
-            //Console.WriteLine("There are " + n + " pages in the original file.");
-            // step 1: creation of a document-object
-            Document document = new Document(reader.GetPageSizeWithRotation(1));
-            // step 2: we create a writer that listens to the document
-            PdfWriter writer = PdfWriter.GetInstance(document, mergeStream);
-            // step 3: we open the document
+            using Document document = new Document(reader.GetPageSizeWithRotation(1));
+            using PdfWriter writer = PdfWriter.GetInstance(document, mergeStream);
+            writer.CloseStream = false;
             document.Open();
             PdfContentByte cb = writer.DirectContent;
-            PdfImportedPage page;
-            int rotation;
-            // step 4: we add content
+
+            int f = 0;
             while (f < sourceFiles.Count)
             {
-                int i = 0;
-                while (i < n)
+                for (int i = 1; i <= n; i++)
                 {
-                    i++;
-
                     document.SetPageSize(reader.GetPageSizeWithRotation(i));
                     document.NewPage();
-                    page = writer.GetImportedPage(reader, i);
-                    rotation = reader.GetPageRotation(i);
+                    PdfImportedPage page = writer.GetImportedPage(reader, i);
+                    int rotation = reader.GetPageRotation(i);
                     if (rotation == 90 || rotation == 270)
-                    {
                         cb.AddTemplate(page, 0, -1f, 1f, 0, 0, reader.GetPageSizeWithRotation(i).Height);
-
-
-                    }
                     else
-                    {
                         cb.AddTemplate(page, 1f, 0, 0, 1f, 0, 0);
-
-                    }
-                    //Console.WriteLine("Processed page " + i);
                 }
                 f++;
                 if (f < sourceFiles.Count)
                 {
                     reader = new PdfReader(sourceFiles[f]);
-                    // we retrieve the total number of pages
+                    readers.Add(reader);
                     n = reader.NumberOfPages;
-                    //Console.WriteLine("There are " + n + " pages in the original file.");
                 }
             }
-            // step 5: we close the document
             document.Close();
         }
-        catch (Exception e)
+        finally
         {
-            throw e;
+            foreach (var r in readers)
+                r.Close();
         }
 
         return mergeStream.ToArray();

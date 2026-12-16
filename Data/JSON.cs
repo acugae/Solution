@@ -28,14 +28,20 @@ public class JSON
 
     static public T Deserialize<T>(string sJson, JsonSerializerSettings oSetting)
     {
-
+        if (oSetting != null && oSetting.TypeNameHandling != TypeNameHandling.None && oSetting.SerializationBinder == null)
+            throw new InvalidOperationException("TypeNameHandling other than None requires an explicit SerializationBinder.");
         return JsonConvert.DeserializeObject<T>(sJson, oSetting);
     }
 
     static public T Deserialize<T>(string sJson, params JsonConverter[] converter)
     {
-
-        return JsonConvert.DeserializeObject<T>(sJson, converter);
+        var settings = new JsonSerializerSettings
+        {
+            MaxDepth = 64,
+            TypeNameHandling = TypeNameHandling.None,
+            Converters = converter
+        };
+        return JsonConvert.DeserializeObject<T>(sJson, settings);
     }
 
     static public void SerializeToFile(object oObject, string sFileName)
@@ -93,21 +99,17 @@ public class JSON
 
     public static string SerializeJson<T>(T t)
     {
-        MemoryStream stream = new MemoryStream();
+        using MemoryStream stream = new MemoryStream();
         DataContractJsonSerializer ds = new DataContractJsonSerializer(typeof(T));
-        //DataContractJsonSerializerSettings s = new DataContractJsonSerializerSettings();
         ds.WriteObject(stream, t);
-        string jsonString = Encoding.UTF8.GetString(stream.ToArray());
-        stream.Close();
-        return jsonString;
+        return Encoding.UTF8.GetString(stream.ToArray());
     }
 
     public static T DeserializeJson<T>(string jsonString)
     {
         DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(T));
-        MemoryStream stream = new MemoryStream(Encoding.UTF8.GetBytes(jsonString));
-        T obj = (T)ser.ReadObject(stream);
-        return obj;
+        using MemoryStream stream = new MemoryStream(Encoding.UTF8.GetBytes(jsonString));
+        return (T)ser.ReadObject(stream);
     }
 
 

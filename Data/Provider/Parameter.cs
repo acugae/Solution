@@ -67,8 +67,8 @@ public class Parameter
     /// </summary>
     public int Size
     {
-        get { return _size; }
-        set { _size = value; }
+        get { return parameter.Size; }
+        set { _size = value; parameter.Size = value; }
     }
     /// <summary>
     /// 

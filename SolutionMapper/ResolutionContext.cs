@@ -15,7 +15,7 @@ public class ResolutionContext
     /// <summary>
     /// Cache delle istanze già mappate, utile per gestire riferimenti ciclici o preservare oggetti già trasformati.
     /// </summary>
-    public Dictionary<object, object> InstanceCache { get; } = new();
+    public Dictionary<object, object> InstanceCache { get; } = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>
     /// Profondità massima consentita per il mapping ricorsivo.

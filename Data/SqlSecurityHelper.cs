@@ -12,6 +12,10 @@ internal static class SqlSecurityHelper
         @"^[A-Za-z_][A-Za-z0-9_]*$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    private static readonly Regex WhitespaceRegex = new(
+        @"\s+",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     private static readonly HashSet<string> AllowedOperators = new(StringComparer.OrdinalIgnoreCase)
     {
         "=", "<>", "!=", "<", "<=", ">", ">=",
@@ -74,7 +78,7 @@ internal static class SqlSecurityHelper
         if (string.IsNullOrWhiteSpace(op))
             throw new ArgumentException("SQL operator cannot be null or empty.", paramName);
 
-        string normalized = Regex.Replace(op.Trim(), @"\s+", " ").ToUpperInvariant();
+        string normalized = WhitespaceRegex.Replace(op.Trim(), " ").ToUpperInvariant();
         if (!AllowedOperators.Contains(normalized))
             throw new ArgumentException($"Unsupported or unsafe SQL operator: '{op}'.", paramName);
 

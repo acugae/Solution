@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
 	<ImplicitUsings>enable</ImplicitUsings>
 	<Nullable>enable</Nullable>
+	<AcceptNPOIOSMFLicense>true</AcceptNPOIOSMFLicense>
 	<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 	<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
 	<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
@@ -13,8 +14,8 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Authors>Gaetano Acunzo</Authors>
     <Product>Solution</Product>
-	<AssemblyVersion>1.2.2</AssemblyVersion>
-	<AssemblyFileVersion>1.2.2</AssemblyFileVersion>
+	<AssemblyVersion>1.2.3</AssemblyVersion>
+	<AssemblyFileVersion>1.2.3</AssemblyFileVersion>
 	<PackageProjectUrl>https://www.nuget.org/packages/Solution</PackageProjectUrl>
 	<RepositoryType>git</RepositoryType>
 	<PackageIcon>Logo.png</PackageIcon>
@@ -46,9 +47,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="iTextSharp.LGPLv2.Core" Version="3.8.8" />
-    <PackageReference Include="log4net" Version="3.6.0" />
+    <PackageReference Include="iTextSharp.LGPLv2.Core" Version="3.8.9" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageReference Include="MySqlConnector" Version="3.0.0" />

@@ -106,26 +106,13 @@ public class DataManager : MarshalByRefObject
     /// <param name="strParams">Array di pametri di sostituzione nella forma (nomecampo=tipocampo&amp;nomecampo=tipocampo)</param>
     public DataReader ExecuteReader(string sKeyConnection, string strSQL, string strParams)
     {
-        lock (this)
-        {
-            return ExecuteReader(GetCO(sKeyConnection), strSQL, strParams);
-        }
+        return ExecuteReader(GetCO(sKeyConnection), strSQL, strParams);
     }
     public DataReader ExecuteReader(Connection oConnection, string strSQL, string strParams, int? timeout = null)
     {
-        lock (this)
-        {
-            try
-            {
-                Command oCMD = GetCM(oConnection, strSQL, null, timeout);
-                oCMD.Parameters.AddParameterString(strParams);
-                return new DataReader(oCMD.ExecuteReader());
-            }
-            catch (Exception e)
-            {
-                throw (e);
-            }
-        }
+        Command oCMD = GetCM(oConnection, strSQL, null, timeout);
+        oCMD.Parameters.AddParameterString(strParams);
+        return new DataReader(oCMD.ExecuteReader());
     }
     /// <summary>
     /// Esegue l'struzione SQL e restituisce il contenuto in uno scalare. 
@@ -135,26 +122,13 @@ public class DataManager : MarshalByRefObject
     /// <param name="strParams">Array di pametri di sostituzione nella forma (nomecampo=tipocampo&amp;nomecampo=tipocampo)</param>
     public object ExecuteScalar(string sKeyConnection, string strSQL, string strParams)
     {
-        lock (this)
-        {
-            return ExecuteScalar(GetCO(sKeyConnection), strSQL, strParams);
-        }
+        return ExecuteScalar(GetCO(sKeyConnection), strSQL, strParams);
     }
     public object ExecuteScalar(Connection oConnection, string strSQL, string strParams, int? timeout = null)
     {
-        lock (this)
-        {
-            try
-            {
-                Command oCMD = GetCM(oConnection, strSQL, null, timeout);
-                oCMD.Parameters.AddParameterString(strParams);
-                return oCMD.ExecuteScalar();
-            }
-            catch (Exception e)
-            {
-                throw e;
-            }
-        }
+        using Command oCMD = GetCM(oConnection, strSQL, null, timeout);
+        oCMD.Parameters.AddParameterString(strParams);
+        return oCMD.ExecuteScalar();
     }
     /// <summary>
     /// Esegue una stringa SQL, viene utilizzato per istruzioni quali: UPDATE, INSERT e DELETE.
@@ -164,19 +138,13 @@ public class DataManager : MarshalByRefObject
     /// <param name="strParams">Array di pametri di sostituzione nella forma (nomecampo=tipocampo&amp;nomecampo=tipocampo)</param>
     public int ExecuteNonQuery(string sKeyConnection, string strSQL, string strParams)
     {
-        lock (this)
-        {
-            return ExecuteNonQuery(GetCO(sKeyConnection), strSQL, strParams);
-        }
+        return ExecuteNonQuery(GetCO(sKeyConnection), strSQL, strParams);
     }
     public int ExecuteNonQuery(Connection oConnection, string strSQL, string strParams, int? timeout = null)
     {
-        lock (this)
-        {
-            Command oCMD = GetCM(oConnection, strSQL, null, timeout);
-            oCMD.Parameters.AddParameterString(strParams);
-            return oCMD.ExecuteNonQuery();
-        }
+        using Command oCMD = GetCM(oConnection, strSQL, null, timeout);
+        oCMD.Parameters.AddParameterString(strParams);
+        return oCMD.ExecuteNonQuery();
     }
     protected string DBFieldToString(object oField)
     {
@@ -319,29 +287,18 @@ public class DataManager : MarshalByRefObject
     /// <returns></returns>
     public Command GetCM(Connection connection, string cmdText, Dictionary<string, object>? parameters = null, int? timeout = null)
     {
-        lock (this)
-        {
-            try
-            {
-                Command oCMD = new Command(connection, cmdText);
-                if (timeout is not null && timeout > 0)
-                    oCMD.CommandTimeout = (int)timeout; // _iTimeoutCommand;
+        Command oCMD = new Command(connection, cmdText);
+        if (timeout is not null && timeout > 0)
+            oCMD.CommandTimeout = (int)timeout;
 
-                if (parameters != null)
-                {
-                    foreach (var param in parameters)
-                    {
-                        oCMD.Parameters.Add(param.Key, param.Value ?? DBNull.Value);
-                    }
-                }
-                return oCMD;
-            }
-            catch (Exception e)
+        if (parameters != null)
+        {
+            foreach (var param in parameters)
             {
-                //if (_oCns[sKeyConnection].State == ConnectionState.Open) _oCns[sKeyConnection].Close();
-                throw (e);
+                oCMD.Parameters.Add(param.Key, param.Value ?? DBNull.Value);
             }
         }
+        return oCMD;
     }
 
     //public async Task<Command> GetCMAsync(Connection connection, string cmdText, Dictionary<string, object>? parameters = null, int? timeout = null)
@@ -379,17 +336,7 @@ public class DataManager : MarshalByRefObject
     /// <param name="strSQL">stringa SQL</param>
     public Provider.DataAdapter GetDA(string sKeyConnection, string strSQL, int? timeout = null)
     {
-        lock (this)
-        {
-            try
-            {
-                return new Provider.DataAdapter(GetCM(GetCO(sKeyConnection), strSQL, null, timeout));
-            }
-            catch (Exception e)
-            {
-                throw (e);
-            }
-        }
+        return new Provider.DataAdapter(GetCM(GetCO(sKeyConnection), strSQL, null, timeout));
     }
     /// <summary>
     /// 
@@ -399,17 +346,7 @@ public class DataManager : MarshalByRefObject
     /// <returns></returns>
     public Provider.DataAdapter GetDA(Connection oConnection, string strSQL, Dictionary<string, object>? parameters = null, int? timeout = null)
     {
-        lock (this)
-        {
-            try
-            {
-                return new Provider.DataAdapter(GetCM(oConnection, strSQL, parameters, timeout));
-            }
-            catch (Exception e)
-            {
-                throw (e);
-            }
-        }
+        return new Provider.DataAdapter(GetCM(oConnection, strSQL, parameters, timeout));
     }
     /// <summary>
     /// Viene utilizzata per creare un cDataAdapter sulla connessione specificata.
@@ -448,20 +385,16 @@ public class DataManager : MarshalByRefObject
     /// <param name="strSQL">Istruzione SQL.</param>
     public DataSet GetDS(string sKeyConnection, string strSQL)
     {
-        lock (this)
-        {
-            return GetDS(GetCO(sKeyConnection), strSQL, null);
-        }
+        return GetDS(GetCO(sKeyConnection), strSQL, null);
     }
 
     public DataSet GetDS(Connection oConnection, string strSQL, Dictionary<string, object>? parameters = null)
     {
-        lock (this)
-        {
-            DataSet odsTemp = new DataSet();
-            GetDA(oConnection, strSQL, parameters).Fill(odsTemp);
-            return odsTemp;
-        }
+        DataSet odsTemp = new DataSet();
+        using Command oCMD = GetCM(oConnection, strSQL, parameters);
+        using Provider.DataAdapter oDA = new Provider.DataAdapter(oCMD);
+        oDA.Fill(odsTemp);
+        return odsTemp;
     }
     /// <summary>
     /// Resitituisce un DataTable contenente le informazioni selezionate con l'istruzione specificata.
@@ -470,15 +403,10 @@ public class DataManager : MarshalByRefObject
     /// <param name="strSQL">Istruzione SQL.</param>
     public DataTable GetDT(string sKeyConnection, string strSQL)
     {
-        lock (this)
-        {
-            DataSet oDS = GetDS(sKeyConnection, strSQL);
-            if (oDS == null)
-                return null;
-            if (oDS.Tables.Count == 0)
-                return null;
-            return oDS.Tables[0];
-        }
+        DataSet oDS = GetDS(sKeyConnection, strSQL);
+        if (oDS == null || oDS.Tables.Count == 0)
+            return null;
+        return oDS.Tables[0];
     }
     /// <summary>
     /// 
@@ -488,18 +416,13 @@ public class DataManager : MarshalByRefObject
     /// <returns></returns>
     public DataTable GetDT(Connection oConnection, string strSQL)
     {
-        lock (this)
-        {
-            DataSet oDS = GetDS(oConnection, strSQL);
-            if (oDS == null)
-                return null;
-            if (oDS.Tables.Count == 0)
-                return null;
-            return oDS.Tables[0];
-        }
+        DataSet oDS = GetDS(oConnection, strSQL);
+        if (oDS == null || oDS.Tables.Count == 0)
+            return null;
+        return oDS.Tables[0];
     }
     /// <summary>
-    /// Resitituisce un DataSet contenente le informazioni selezionate con l'istruzione specificata. Il DataSet conterr‡ una tabela denominata con il valore di MappingTableName.
+    /// Resitituisce un DataSet contenente le informazioni selezionate con l'istruzione specificata. Il DataSet conterr√† una tabela denominata con il valore di MappingTableName.
     /// </summary>
     /// <param name="sKeyConnection">Chiave di connessione.</param>
     /// <param name="strSQL">Istruzione SQL.</param>
@@ -535,7 +458,7 @@ public class DataManager : MarshalByRefObject
     //    }
     //}
     /// <summary>
-    /// Resitituisce un DataSet contenente le informazioni selezionate con l'istruzione specificata. Il DataSet conterr‡ una tabela denominata con il valore di MappingTableName.
+    /// Resitituisce un DataSet contenente le informazioni selezionate con l'istruzione specificata. Il DataSet conterr√† una tabela denominata con il valore di MappingTableName.
     /// </summary>
     /// <param name="sKeyConnection">Chiave di connessione.</param>
     /// <param name="strSQL">Istruzione SQL.</param>
@@ -543,20 +466,15 @@ public class DataManager : MarshalByRefObject
     /// <param name="dsSource">DataSet a cui aggiungere la tabella.</param>
     public DataSet GetDS(string sKeyConnection, string strSQL, string MappingTableName, DataSet dsSource = null)
     {
-        lock (this)
-        {
-            return GetDS(GetCO(sKeyConnection), strSQL, MappingTableName, dsSource);
-        }
+        return GetDS(GetCO(sKeyConnection), strSQL, MappingTableName, dsSource);
     }
     public DataSet GetDS(Connection oConnection, string strSQL, string MappingTableName, DataSet dsSource, Dictionary<string, object>? parameters = null)
     {
-        lock (this)
-        {
-            dsSource ??= new DataSet(MappingTableName);
-            GetDA(oConnection, strSQL, parameters).Fill(dsSource, MappingTableName);
-
-            return dsSource;
-        }
+        dsSource ??= new DataSet(MappingTableName);
+        using Command oCMD = GetCM(oConnection, strSQL, parameters);
+        using Provider.DataAdapter oDA = new Provider.DataAdapter(oCMD);
+        oDA.Fill(dsSource, MappingTableName);
+        return dsSource;
     }
 
     protected string FieldToString(object value, enSQLFIELD tField)
@@ -736,48 +654,39 @@ public class DataManager : MarshalByRefObject
     //}
     public DataTable? InvokeStore(Connection oConnection, string sNameStore, Parameter[]? oParams = null)
     {
-        lock (this)
-        {
-            return Invoke(oConnection, sNameStore, oParams, CommandType.StoredProcedure);
-        }
+        return Invoke(oConnection, sNameStore, oParams, CommandType.StoredProcedure);
     }
     public DataTable? Invoke(Connection oConnection, string sNameStore, Parameter[]? oParams = null, CommandType commandType = CommandType.Text, int? timeout = null)
     {
-        lock (this)
+        using Command oCM = GetCM(oConnection, sNameStore, null, timeout);
+        oCM.CommandType = commandType;
+        Parameters oPS = new Parameters(oConnection, oCM);
+        for (int i = 0; oParams is not null && i < oParams.Length; i++)
         {
-            Command oCM = GetCM(oConnection, sNameStore, null, timeout);
-            oCM.CommandType = commandType; // CommandType.StoredProcedure;
-            Parameters oPS = new Parameters(oConnection, oCM);
-            for (int i = 0; oParams is not null && i < oParams.Length; i++)
-            {
-                Parameter oP = new Parameter(oConnection);
-                oP.DbType = oParams[i].DbType;
-                oP.Direction = oParams[i].Direction;
-                oP.ParameterName = oParams[i].ParameterName;
-                oP.Value = oParams[i].Value;
-                oPS.Add(oP);
-            }
-            IDataReader oDataReader = oCM.ExecuteReader();
-            DataTable? _oDt = null;
+            Parameter oP = new Parameter(oConnection);
+            oP.DbType = oParams[i].DbType;
+            oP.Direction = oParams[i].Direction;
+            oP.ParameterName = oParams[i].ParameterName;
+            oP.Value = oParams[i].Value;
+            if (oParams[i].Size > 0)
+                oP.Size = oParams[i].Size;
+            oPS.Add(oP);
+        }
+        DataTable? _oDt = null;
+        using (IDataReader oDataReader = oCM.ExecuteReader())
+        {
             if (oDataReader != null)
             {
-                try
-                {
-                    _oDt = new DataTable();
-                    _oDt.Load(oDataReader);
-                }
-                catch
-                { }
-                finally
-                {
-                    oDataReader.Close();
-                }
+                _oDt = new DataTable();
+                _oDt.Load(oDataReader);
             }
-            //
-            for (int i = 0; oCM.Parameters != null && i < oCM.Parameters.Count; i++)
-                oParams[i].DbParameter = oCM.Parameters[i] as DbParameter;
-            return _oDt;
         }
+        if (oParams != null && oCM.Parameters != null)
+        {
+            for (int i = 0; i < oCM.Parameters.Count && i < oParams.Length; i++)
+                oParams[i].DbParameter = oCM.Parameters[i] as DbParameter;
+        }
+        return _oDt;
     }
 
     /// <summary>

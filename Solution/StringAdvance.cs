@@ -492,7 +492,7 @@ public class StringAdvance
             //
             DateTime oDataLunediAngelo = new DateTime(oDataPasqua.Year, oDataPasqua.Month, oDataPasqua.Day);
             {
-                oDataLunediAngelo = oDataLunediAngelo.AddDays(-48);
+                oDataLunediAngelo = oDataLunediAngelo.AddDays(1);
                 if (oDate.ToShortDateString().Equals(oDataLunediAngelo.ToShortDateString()))
                     return false;
             }

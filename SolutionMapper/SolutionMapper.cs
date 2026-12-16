@@ -5,6 +5,8 @@ using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 
+using System.Collections.Concurrent;
+
 namespace Solution.SolutionMapper;
 
 /// <summary>
@@ -13,23 +15,82 @@ namespace Solution.SolutionMapper;
 /// </summary>
 public class SolutionMapper
 {
-	// Lista di regole di mapping (profili e mapping espliciti)
-	private readonly List<object> _rules = new();
-	private readonly object _rulesLock = new();
-	private readonly System.Collections.Concurrent.ConcurrentDictionary<object, Delegate> _compiledExpressions = new();
+	// Dizionario thread-safe O(1) delle regole di mapping (profili e mapping espliciti)
+	private readonly ConcurrentDictionary<(Type, Type), object> _rules = new();
+	private readonly ConcurrentDictionary<object, Delegate> _compiledExpressions = new();
 
-	// Dizionario di converter tra tipi specifici
-	private readonly Dictionary<(Type, Type), object> _typeConverters = new();
+	// Dizionario thread-safe di converter tra tipi specifici
+	private readonly ConcurrentDictionary<(Type, Type), object> _typeConverters = new();
+
+	// Cache reflection per coppie di proprietà, metodi Map generici e metodi Convert dei converter
+	private static readonly ConcurrentDictionary<(Type, Type), (PropertyInfo Src, PropertyInfo Dest)[]> _propertyPairsCache = new();
+	private static readonly MethodInfo _mapGenericMethodDef = typeof(SolutionMapper)
+		.GetMethods()
+		.First(m => m.Name == "Map" && m.IsGenericMethodDefinition && m.GetParameters().Length == 2);
+	private static readonly ConcurrentDictionary<(Type, Type), MethodInfo> _mapMethodCache = new();
+	private static readonly ConcurrentDictionary<Type, MethodInfo?> _converterMethodCache = new();
+
+	private static (PropertyInfo Src, PropertyInfo Dest)[] GetPropertyPairs(Type srcType, Type destType)
+	{
+		return _propertyPairsCache.GetOrAdd((srcType, destType), static key =>
+		{
+			var srcMap = key.Item1
+				.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+				.GroupBy(p => p.Name)
+				.ToDictionary(g => g.Key, g => g.First());
+
+			var destProps = key.Item2.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+			var pairs = new List<(PropertyInfo Src, PropertyInfo Dest)>(destProps.Length);
+			foreach (var dp in destProps)
+			{
+				if (srcMap.TryGetValue(dp.Name, out var sp))
+					pairs.Add((sp, dp));
+			}
+			return pairs.ToArray();
+		});
+	}
+
+	private static MethodInfo? GetConvertMethod(Type converterType)
+	{
+		return _converterMethodCache.GetOrAdd(converterType, static t =>
+		{
+			var methods = t.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+				.Where(m => m.Name == "Convert")
+				.ToArray();
+			return methods.FirstOrDefault(m => m.GetParameters().Length == 3)
+				?? methods.FirstOrDefault(m => m.GetParameters().Length == 2)
+				?? methods.FirstOrDefault();
+		});
+	}
+
+	private static object? InvokeConverter(object converter, object? value, object? destValue, ResolutionContext context)
+	{
+		var method = GetConvertMethod(converter.GetType());
+		if (method == null)
+			return value;
+		return method.GetParameters().Length == 2
+			? method.Invoke(converter, new[] { value, context })
+			: method.Invoke(converter, new[] { value, destValue, context });
+	}
+
+	private void RegisterRuleObject(object rule)
+	{
+		var ruleType = rule.GetType();
+		if (ruleType.IsGenericType)
+		{
+			var args = ruleType.GetGenericArguments();
+			if (args.Length == 2)
+				_rules.TryAdd((args[0], args[1]), rule);
+		}
+	}
 
 	/// <summary>
 	/// Aggiunge un profilo di mapping, includendo tutte le regole definite nel profilo.
 	/// </summary>
 	public void AddProfile(SolutionMapperProfile profile)
 	{
-		lock (_rulesLock)
-		{
-			_rules.AddRange(profile.Rules);
-		}
+		foreach (var rule in profile.Rules)
+			RegisterRuleObject(rule);
 	}
 
 	/// <summary>
@@ -37,10 +98,7 @@ public class SolutionMapper
 	/// </summary>
 	public void AddMapping<TSource, TDest>(SolutionMappingExpression<TSource, TDest> mapping)
 	{
-		lock (_rulesLock)
-		{
-			_rules.Add(mapping);
-		}
+		_rules.TryAdd((typeof(TSource), typeof(TDest)), mapping);
 	}
 
 	/// <summary>
@@ -80,12 +138,9 @@ public class SolutionMapper
 			return MapCollection<TSource, TDest>(source, context);
 		}
 
-		// Cerca la regola di mapping appropriata (thread-safe)
-		SolutionMappingExpression<TSource, TDest>? rule;
-		lock (_rulesLock)
-		{
-			rule = _rules.OfType<SolutionMappingExpression<TSource, TDest>>().FirstOrDefault();
-		}
+		// Cerca la regola di mapping appropriata O(1) lock-free
+		_rules.TryGetValue((typeof(TSource), typeof(TDest)), out var ruleObj);
+		var rule = ruleObj as SolutionMappingExpression<TSource, TDest>;
 		if (rule == null)
 		{
 			throw new InvalidOperationException(
@@ -151,8 +206,8 @@ public class SolutionMapper
 					if (valueConverter != null)
 					{
 						// Usa il converter specifico per il membro
-						var method = valueConverter.GetType().GetMethod("Convert");
-						value = method.Invoke(valueConverter, new[] { value, destProp.GetValue(dest), context });
+						object? currentDestVal = destProp.CanRead ? destProp.GetValue(dest) : null;
+						value = InvokeConverter(valueConverter, value, currentDestVal, context);
 					}
 					else
 					{
@@ -167,29 +222,27 @@ public class SolutionMapper
 						}
 						else
 						{
-							value = ConvertWithTypeConverter(value, destProp.GetValue(dest), destType, context);
+							object? currentDestVal = destProp.CanRead ? destProp.GetValue(dest) : null;
+							value = ConvertWithTypeConverter(value, currentDestVal, destType, context);
 						}
 					}
 
 					destProp.SetValue(dest, value);
 				}
 
-				// Mappa automaticamente le proprietà non gestite da ForMember e non ignorate
-				var srcProps = typeof(TSource).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-				var destProps = typeof(TDest).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+				// Mappa automaticamente le proprietà non gestite da ForMember e non ignorate (cache O(1))
+				var mappedNames = new HashSet<string>(rule.Members.Count);
+				foreach (var m in rule.Members)
+					mappedNames.Add(m.destProp.Name);
 
-				// Prendi i nomi delle proprietà già mappate
-				var mappedNames = rule.Members.Select(m => m.destProp.Name).ToHashSet();
-
-				foreach (var destProp in destProps)
+				foreach (var (srcProp, destProp) in GetPropertyPairs(typeof(TSource), typeof(TDest)))
 				{
 					if (mappedNames.Contains(destProp.Name)) continue;
 					if (IsIgnored(destProp.Name)) continue;
 
-					var srcProp = srcProps.FirstOrDefault(p => p.Name == destProp.Name);
-					if (srcProp != null && IsSetterAllowed(destProp))
+					if (IsSetterAllowed(destProp))
 					{
-						object value = null;
+						object? value = null;
 						try
 						{
 							if (srcProp.GetMethod == null || !srcProp.GetMethod.IsPublic)
@@ -209,15 +262,16 @@ public class SolutionMapper
 						// Mapping ricorsivo per tipi complessi o liste
 						var srcType = value?.GetType();
 						var destType = destProp.PropertyType;
-						if (value != null && (IsComplexType(srcType) || IsListType(srcType)) &&
+						if (value != null && (IsComplexType(srcType!) || IsListType(srcType!)) &&
 							(IsComplexType(destType) || IsListType(destType)) &&
-							HasMappingRule(srcType, destType))
+							HasMappingRule(srcType!, destType))
 						{
 							value = MapDynamic(value, destType, context);
 						}
 						else
 						{
-							value = ConvertWithTypeConverter(value, destProp.GetValue(dest), destType, context);
+							object? currentDestVal = destProp.CanRead ? destProp.GetValue(dest) : null;
+							value = ConvertWithTypeConverter(value, currentDestVal, destType, context);
 						}
 
 						destProp.SetValue(dest, value);
@@ -226,23 +280,20 @@ public class SolutionMapper
 			}
 			else
 			{
-				// Mappatura automatica classica: proprietà con lo stesso nome e tipo
-				var srcProps = typeof(TSource).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-				var destProps = typeof(TDest).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-				foreach (var destProp in destProps)
+				// Mappatura automatica classica: proprietà con lo stesso nome e tipo (cache O(1))
+				foreach (var (srcProp, destProp) in GetPropertyPairs(typeof(TSource), typeof(TDest)))
 				{
 					if (IsIgnored(destProp.Name)) continue;
-					var srcProp = srcProps.FirstOrDefault(p => p.Name == destProp.Name);
-					if (srcProp != null && IsSetterAllowed(destProp) && srcProp.CanRead)
+					if (IsSetterAllowed(destProp) && srcProp.CanRead)
 					{
 						var value = srcProp.GetValue(source);
 
 						// Se il tipo è complesso o lista e c'è una regola di mapping, usa Map ricorsivo
 						var srcType = value?.GetType();
 						var destType = destProp.PropertyType;
-						if (value != null && (IsComplexType(srcType) || IsListType(srcType)) &&
+						if (value != null && (IsComplexType(srcType!) || IsListType(srcType!)) &&
 							(IsComplexType(destType) || IsListType(destType)) &&
-							HasMappingRule(srcType, destType))
+							HasMappingRule(srcType!, destType))
 						{
 							// Se la destinazione è una collezione interfaccia, crea una List<T> e assegna quella
 							if (IsListType(destType) && destType.IsInterface)
@@ -258,7 +309,8 @@ public class SolutionMapper
 						}
 						else
 						{
-							value = ConvertWithTypeConverter(value, destProp.GetValue(dest), destType, context);
+							object? currentDestVal = destProp.CanRead ? destProp.GetValue(dest) : null;
+							value = ConvertWithTypeConverter(value, currentDestVal, destType, context);
 						}
 
 						destProp.SetValue(dest, value);
@@ -389,7 +441,7 @@ public class SolutionMapper
 	/// <summary>
 	/// Prova a convertire il valore usando un converter registrato, oppure usa la conversione di tipo standard.
 	/// </summary>
-	private object ConvertWithTypeConverter(object value, object destination, Type destType, ResolutionContext context)
+	private object? ConvertWithTypeConverter(object? value, object? destination, Type destType, ResolutionContext context)
 	{
 		if (value == null) return null;
 		var srcType = value.GetType();
@@ -398,12 +450,14 @@ public class SolutionMapper
 
 		if (_typeConverters.TryGetValue((srcType, destType), out var converterObj))
 		{
-			var method = converterObj.GetType().GetMethod("Convert");
-			return method.Invoke(converterObj, new[] { value, destination, context });
+			return InvokeConverter(converterObj, value, destination, context);
 		}
 		try
 		{
-			return Convert.ChangeType(value, destType);
+			Type targetType = Nullable.GetUnderlyingType(destType) ?? destType;
+			if (targetType.IsEnum)
+				return value is string s ? Enum.Parse(targetType, s, ignoreCase: true) : Enum.ToObject(targetType, value);
+			return Convert.ChangeType(value, targetType);
 		}
 		catch
 		{
@@ -424,17 +478,8 @@ public class SolutionMapper
 	/// </summary>
 	private bool HasMappingRule(Type srcType, Type destType)
 	{
-		// Check direct mapping rule (thread-safe)
-		bool directRule;
-		lock (_rulesLock)
-		{
-			directRule = _rules.Any(r =>
-				r.GetType().IsGenericType &&
-				r.GetType().GetGenericArguments()[0] == srcType &&
-				r.GetType().GetGenericArguments()[1] == destType);
-		}
-
-		if (directRule) return true;
+		if (_rules.ContainsKey((srcType, destType)))
+			return true;
 
 		// Check collection mapping rule - per le liste, controlla se esistono regole per gli elementi
 		if (IsListType(srcType) && IsListType(destType))
@@ -462,31 +507,17 @@ public class SolutionMapper
 	private object MapDynamic(object source, Type destType, ResolutionContext context)
 	{
 		var srcType = source.GetType();
-		// Se non esiste una regola di mapping per srcType -> destType, la crea dinamicamente (thread-safe)
-		if (!HasMappingRule(srcType, destType))
+		// Crea una regola di mapping T -> T se i tipi coincidono (O(1) thread-safe)
+		if (srcType == destType && !_rules.ContainsKey((srcType, destType)))
 		{
-			// Crea una regola di mapping T -> T se i tipi coincidono
-			if (srcType == destType)
-			{
-				lock (_rulesLock)
-				{
-					if (!_rules.Any(r => r.GetType().IsGenericType && r.GetType().GetGenericArguments()[0] == srcType && r.GetType().GetGenericArguments()[1] == destType))
-					{
-						var mappingType = typeof(SolutionMappingExpression<,>).MakeGenericType(srcType, destType);
-						var mapping = Activator.CreateInstance(mappingType);
-						if (mapping != null)
-							_rules.Add(mapping);
-					}
-				}
-			}
+			var mappingType = typeof(SolutionMappingExpression<,>).MakeGenericType(srcType, destType);
+			var mapping = Activator.CreateInstance(mappingType);
+			if (mapping != null)
+				_rules.TryAdd((srcType, destType), mapping);
 		}
-		var method = typeof(SolutionMapper)
-			.GetMethods()
-			.First(m => m.Name == "Map"
-						&& m.IsGenericMethodDefinition
-						&& m.GetParameters().Length == 2);
 
-		var genericMethod = method.MakeGenericMethod(srcType, destType);
-		return genericMethod.Invoke(this, new[] { source, context });
+		var genericMethod = _mapMethodCache.GetOrAdd((srcType, destType), static key =>
+			_mapGenericMethodDef.MakeGenericMethod(key.Item1, key.Item2));
+		return genericMethod.Invoke(this, new[] { source, context })!;
 	}
 }

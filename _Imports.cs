@@ -3,7 +3,7 @@ global using System.Collections.Specialized;
 global using System.ComponentModel;
 global using System.Data;
 global using System.Data.Common;
-global using System.Data.SqlClient;
+global using Microsoft.Data.SqlClient;
 global using System.Diagnostics;
 global using System.IO.Compression;
 global using System.IO.Pipes;

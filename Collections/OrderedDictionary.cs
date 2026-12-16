@@ -39,7 +39,7 @@ public class OrderedDictionary<TKey, TValue> : OrderedDictionary, IEnumerable<Ke
     }
 
     // Ottiene tutte le chiavi tipizzate
-    public IEnumerable<TKey> Keys
+    public new IEnumerable<TKey> Keys
     {
         get
         {
@@ -51,7 +51,7 @@ public class OrderedDictionary<TKey, TValue> : OrderedDictionary, IEnumerable<Ke
     }
 
     // Ottiene tutti i valori tipizzati
-    public IEnumerable<TValue> Values
+    public new IEnumerable<TValue> Values
     {
         get
         {
@@ -118,11 +118,12 @@ public class OrderedDictionary<TKey, TValue> : OrderedDictionary, IEnumerable<Ke
 
     public new IEnumerator<KeyValuePair<TKey, TValue>> GetEnumerator()
     {
-        foreach (var key in base.Keys)
+        IDictionaryEnumerator enumerator = base.GetEnumerator();
+        while (enumerator.MoveNext())
         {
             yield return new KeyValuePair<TKey, TValue>(
-                (TKey)key,
-                (TValue)base[key]
+                (TKey)enumerator.Key,
+                (TValue)enumerator.Value!
             );
         }
     }

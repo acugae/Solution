@@ -66,6 +66,24 @@ public class Log
     public static string Format { get; set; } = "HH:mm:ss.fff";
 
     private static readonly object _fileLock = new();
+    private static StreamWriter? _logWriter;
+    private static string? _currentLogDate;
+
+    private static StreamWriter GetLogWriterLocked()
+    {
+        string today = DateTime.Now.ToString("yyyyMMdd");
+        if (_logWriter == null || _currentLogDate != today)
+        {
+            _logWriter?.Dispose();
+            Directory.CreateDirectory("log");
+            _logWriter = new StreamWriter("log/log_" + today + ".log", append: true, Encoding.UTF8)
+            {
+                AutoFlush = true
+            };
+            _currentLogDate = today;
+        }
+        return _logWriter;
+    }
 
     private static string SanitizeLogMessage(string? message)
     {
@@ -74,8 +92,11 @@ public class Log
         return message.Replace("\r", "\\r").Replace("\n", "\\n");
     }
 
-    static public void WriteLine(params string[] sMessages)
+    static public void WriteLine(params string[]? sMessages)
     {
+        if (sMessages == null || sMessages.Length == 0)
+            return;
+
         for (int i = 0; i < sMessages.Length; i++)
         {
             string sanitized = SanitizeLogMessage(sMessages[i]);
@@ -85,24 +106,28 @@ public class Log
             {
                 lock (_fileLock)
                 {
-                    Directory.CreateDirectory("log");
-                    using var stream = new StreamWriter("log/log_" + DateTime.Now.ToString("yyyyMMdd") + ".log", true);
-                    stream.WriteLine(sanitized);
+                    GetLogWriterLocked().WriteLine(sanitized);
                 }
             }
         }
     }
 
-    static public void WriteLineWithTime(params string[] sMessages)
+    static public void WriteLineWithTime(params string[]? sMessages)
     {
+        if (sMessages == null || sMessages.Length == 0)
+            return;
+
         for (int i = 0; i < sMessages.Length; i++)
         {
             WriteLine(DateTime.Now.ToString(Format) + " " + sMessages[i]);
         }
     }
 
-    static public void Write(params string[] sMessages)
+    static public void Write(params string[]? sMessages)
     {
+        if (sMessages == null || sMessages.Length == 0)
+            return;
+
         for (int i = 0; i < sMessages.Length; i++)
         {
             string sanitized = SanitizeLogMessage(sMessages[i]);
@@ -112,9 +137,7 @@ public class Log
             {
                 lock (_fileLock)
                 {
-                    Directory.CreateDirectory("log");
-                    using var stream = new StreamWriter("log/log_" + DateTime.Now.ToString("yyyyMMdd") + ".log", true);
-                    stream.Write(sanitized);
+                    GetLogWriterLocked().Write(sanitized);
                 }
             }
         }

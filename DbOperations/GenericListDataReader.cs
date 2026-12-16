@@ -39,8 +39,7 @@ namespace Solution.DbOperations
 
         public object GetValue(int i)
         {
-            return fields[i].GetValue(list.Current, (object[])null);
-
+            return fields[i].GetValue(list.Current, null) ?? DBNull.Value;
         }
 
         public int GetValues(object[] values)
@@ -63,7 +62,7 @@ namespace Solution.DbOperations
             throw new NotImplementedException();
         }
 
-        public long GetBytes(int i, long fieldOffset, byte[] buffer, int bufferoffset, int length)
+        public long GetBytes(int i, long fieldOffset, byte[]? buffer, int bufferoffset, int length)
         {
             throw new NotImplementedException();
         }
@@ -73,7 +72,7 @@ namespace Solution.DbOperations
             throw new NotImplementedException();
         }
 
-        public long GetChars(int i, long fieldoffset, char[] buffer, int bufferoffset, int length)
+        public long GetChars(int i, long fieldoffset, char[]? buffer, int bufferoffset, int length)
         {
             throw new NotImplementedException();
         }
@@ -130,7 +129,7 @@ namespace Solution.DbOperations
 
         public bool IsDBNull(int i)
         {
-            throw new NotImplementedException();
+            return fields[i].GetValue(list.Current, null) is null or DBNull;
         }
 
         public int FieldCount
@@ -144,7 +143,11 @@ namespace Solution.DbOperations
 
         public void Close()
         {
-            list.Dispose();
+            if (!_isClosed)
+            {
+                list.Dispose();
+                _isClosed = true;
+            }
         }
 
         public DataTable GetSchemaTable()
@@ -162,8 +165,9 @@ namespace Solution.DbOperations
             return list.MoveNext();
         }
 
+        private bool _isClosed;
         public int Depth { get; }
-        public bool IsClosed { get; }
+        public bool IsClosed => _isClosed;
         public int RecordsAffected { get; }
     }
 }

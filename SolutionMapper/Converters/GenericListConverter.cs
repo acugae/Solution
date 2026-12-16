@@ -29,7 +29,7 @@ public class GenericListConverter<TSource, TDest> : ITypeConverter<List<TSource>
     /// Converte una lista di elementi TSource in una lista di elementi TDest.
     /// </summary>
     /// <param name="source">Lista sorgente</param>
-    /// <param name="destination">Lista destinazione (può essere null)</param>
+    /// <param name="destination">Lista destinazione (puÃ² essere null)</param>
     /// <param name="context">Contesto di risoluzione</param>
     /// <returns>Lista convertita</returns>
     public List<TDest> Convert(List<TSource> source, List<TDest> destination, ResolutionContext context)

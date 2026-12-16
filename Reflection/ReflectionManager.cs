@@ -49,32 +49,42 @@ public class ReflectionManager
     public DataTable GetDataTable(Object oObject, string[] svColumn)
     {
         DataTable oDTResult = new DataTable();
-        //
         for (int i = 0; i < svColumn.Length; i++)
         {
             oDTResult.Columns.Add(svColumn[i]);
         }
-        //
-        if (oObject.GetType().IsArray)
+
+        if (oObject is Array arr)
         {
-            object[] arr = oObject as object[];
-            //cGCollection<object, object> oValueResult = new cGCollection<object, object>();
+            PropertyInfo?[]? cachedProps = null;
+            Type? cachedType = null;
             for (int i = 0; i < arr.Length; i++)
             {
+                object? item = arr.GetValue(i);
                 DataRow oDR = oDTResult.NewRow();
-                for (int j = 0; j < svColumn.Length; j++)
+                if (item != null)
                 {
-                    oDR[svColumn[j]] = GetPropertiesValue(arr[i])[svColumn[j]];
+                    Type itemType = item.GetType();
+                    if (cachedType != itemType)
+                    {
+                        cachedType = itemType;
+                        cachedProps = new PropertyInfo?[svColumn.Length];
+                        for (int j = 0; j < svColumn.Length; j++)
+                            cachedProps[j] = itemType.GetProperty(svColumn[j]);
+                    }
+                    for (int j = 0; j < svColumn.Length; j++)
+                        oDR[svColumn[j]] = cachedProps![j]?.GetValue(item) ?? DBNull.Value;
                 }
                 oDTResult.Rows.Add(oDR);
             }
         }
-        else
+        else if (oObject != null)
         {
+            Type objType = oObject.GetType();
             DataRow oDR = oDTResult.NewRow();
             for (int j = 0; j < svColumn.Length; j++)
             {
-                oDR[svColumn[j]] = GetPropertiesValue(oObject)[svColumn[j]];
+                oDR[svColumn[j]] = objType.GetProperty(svColumn[j])?.GetValue(oObject) ?? DBNull.Value;
             }
             oDTResult.Rows.Add(oDR);
         }
@@ -551,12 +561,9 @@ public class ReflectionManager
     /// <returns>Stringa esadecimale.</returns>
     public string BinaryToHex(byte[] buff)
     {
-        string tmpstring = "";
-        foreach (byte var in buff)
-        {
-            tmpstring += Convert.ToString(var, 16).PadLeft(2, '0');
-        }
-        return tmpstring.Trim().ToUpper();
+        if (buff == null || buff.Length == 0)
+            return string.Empty;
+        return Convert.ToHexString(buff);
     }
     /// <summary>
     /// Converte una stringa esadecimale in bytes.
@@ -565,19 +572,9 @@ public class ReflectionManager
     /// <returns>Arrey di bytes.</returns>
     public byte[] HexToBinary(string HexValue)
     {
-        if ((HexValue.Length % 2) == 1)
+        if (string.IsNullOrEmpty(HexValue) || (HexValue.Length % 2) == 1)
             return null;
-        string[] tmpary = new string[HexValue.Length / 2]; //HexValue.Trim().Split(' ');
-        for (int i = 0, index = 0; i < HexValue.Length; i += 2, index++)
-        {
-            tmpary[index] = HexValue.Substring(i, 2);
-        }
-        byte[] buff = new byte[tmpary.Length];
-        for (int i = 0; i < buff.Length; i++)
-        {
-            buff[i] = Convert.ToByte(tmpary[i], 16);
-        }
-        return buff;
+        return Convert.FromHexString(HexValue);
     }
     /// <summary>
     /// Converte a Byte Array of Unicode values (UTF-8 encoded) to a complete String.
@@ -610,14 +607,14 @@ public class ReflectionManager
     {
         try
         {
-            String XmlizedString = null;
-            MemoryStream memoryStream = new MemoryStream();
+            using MemoryStream memoryStream = new MemoryStream();
             XmlSerializer xs = new XmlSerializer(oObject.GetType());
-            XmlTextWriter xmlTextWriter = new XmlTextWriter(memoryStream, Encoding.UTF8);
-            xs.Serialize(xmlTextWriter, oObject);
-            memoryStream = (MemoryStream)xmlTextWriter.BaseStream;
-            XmlizedString = UTF8ByteArrayToString(memoryStream.ToArray());
-            return XmlizedString;
+            using (XmlTextWriter xmlTextWriter = new XmlTextWriter(memoryStream, Encoding.UTF8))
+            {
+                xs.Serialize(xmlTextWriter, oObject);
+                xmlTextWriter.Flush();
+                return UTF8ByteArrayToString(memoryStream.ToArray());
+            }
         }
         catch (Exception e)
         {
@@ -651,18 +648,10 @@ public class ReflectionManager
     /// <returns>Buffer contenente l'oggetto serializzato.</returns>
     public byte[] XMLSerializeToBytes(object oObject)
     {
-        try
-        {
-            MemoryStream writer = new MemoryStream();
-            XmlSerializer serializer = new XmlSerializer(oObject.GetType());
-            serializer.Serialize(writer, oObject);
-            writer.Close();
-            return writer.ToArray();
-        }
-        catch (Exception err)
-        {
-            throw (err);
-        }
+        using MemoryStream writer = new MemoryStream();
+        XmlSerializer serializer = new XmlSerializer(oObject.GetType());
+        serializer.Serialize(writer, oObject);
+        return writer.ToArray();
     }
     /// <summary>
     /// Deserializza un oggetto in XML.
@@ -684,17 +673,9 @@ public class ReflectionManager
     /// <param name="oObject">Oggeto da serializzare.</param>
     public void XMLSerialize(string strFileName, object oObject)
     {
-        try
-        {
-            StreamWriter writer = new StreamWriter(strFileName);
-            XmlSerializer serializer = new XmlSerializer(oObject.GetType());
-            serializer.Serialize(writer, oObject);
-            writer.Close();
-        }
-        catch (Exception err)
-        {
-            throw (err);
-        }
+        using StreamWriter writer = new StreamWriter(strFileName);
+        XmlSerializer serializer = new XmlSerializer(oObject.GetType());
+        serializer.Serialize(writer, oObject);
     }
     /// <summary>
     /// Deserializza un oggetto da un file.
@@ -717,20 +698,14 @@ public class ReflectionManager
     /// <returns>Buffer contenente la serializzazione dell'oggeto.</returns>
     public byte[] BinarySerialize(object oObjectType)
     {
-        try
-        {
-            //MemoryStream writer = new MemoryStream();
-            //BinaryFormatter serializer = new BinaryFormatter();
-            //serializer.Serialize(writer, oObjectType);
-            //byte[] ovBuffer = writer.ToArray();
-            //writer.Close();
-            //return ovBuffer;
-            return Binary.ObjectToByteArray(oObjectType);
-        }
-        catch (Exception err)
-        {
-            throw (err);
-        }
+        return Binary.ObjectToByteArray(oObjectType);
+    }
+    /// <summary>
+    /// Deserializza un buffer in un oggetto tipizzato.
+    /// </summary>
+    public T? BinaryDeserialize<T>(byte[] bBuffer)
+    {
+        return Binary.ByteArrayToObject<T>(bBuffer);
     }
     /// <summary>
     /// Deserializza un buffer in un oggetto.
@@ -739,20 +714,7 @@ public class ReflectionManager
     /// <returns>Oggetto deserializzato.</returns>
     public object BinaryDeserialize(byte[] bBuffer)
     {
-        try
-        {
-            //object oObject = null;
-            //MemoryStream reader = new MemoryStream(bBuffer);
-            //BinaryFormatter serializer = new BinaryFormatter();
-            //oObject = serializer.Deserialize(reader);
-            //reader.Close();
-            //return oObject;
-            return Binary.ByteArrayToObject<object>(bBuffer);
-        }
-        catch (Exception err)
-        {
-            throw (err);
-        }
+        return Binary.ByteArrayToObject<object>(bBuffer);
     }
 #endif
 }

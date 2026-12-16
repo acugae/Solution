@@ -161,9 +161,11 @@ public static class DataRowExtensions
     /// <param name="row"></param>
     /// <param name="maps"></param>
     /// <returns></returns>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, PropertyInfo[]> _typePropertiesCache = new();
+
     public static T To<T>(this DataRow row, Maps maps = null) where T : new()
     {
-        PropertyInfo[] Properties = typeof(T).GetProperties();
+        PropertyInfo[] Properties = _typePropertiesCache.GetOrAdd(typeof(T), static t => t.GetProperties());
         T obj = new();
 
         if (maps is null)
@@ -181,29 +183,33 @@ public static class DataRowExtensions
         {
             foreach (PropertyInfo objProperty in Properties)
             {
-                if (!maps.Targets.ContainsKey(objProperty.Name))
+                if (!objProperty.CanWrite || !maps.Targets.ContainsKey(objProperty.Name))
                     continue;
                 string sourceName = maps.Targets[objProperty.Name].Source;
                 object? value = row[sourceName];
-                //if (value is null || value == DBNull.Value)
-                //    continue;
-                if (!string.IsNullOrEmpty(value.ToString()))
+                if (value is null || value == DBNull.Value)
+                    continue;
+
+                string? valueStr = value.ToString();
+                if (!string.IsNullOrEmpty(valueStr))
                 {
-                    if (Nullable.GetUnderlyingType(objProperty.PropertyType) != null)
-                    {
-                        //value = row[sourceName].ToString().Replace("$", "").Replace(",", "");
-                        objProperty.SetValue(obj, Convert.ChangeType(value, Type.GetType(Nullable.GetUnderlyingType(objProperty.PropertyType).ToString())), null);
-                    }
+                    Type targetType = Nullable.GetUnderlyingType(objProperty.PropertyType) ?? objProperty.PropertyType;
+                    object? converted;
+                    if (targetType.IsInstanceOfType(value))
+                        converted = value;
+                    else if (targetType.IsEnum)
+                        converted = value is string s ? Enum.Parse(targetType, s, ignoreCase: true) : Enum.ToObject(targetType, value);
+                    else if (targetType == typeof(Guid))
+                        converted = value is Guid g ? g : Guid.Parse(valueStr);
                     else
-                    {
-                        //value = row[sourceName].ToString().Replace("%", "");
-                        objProperty.SetValue(obj, Convert.ChangeType(value, Type.GetType(objProperty.PropertyType.ToString())), null);
-                    }
+                        converted = Convert.ChangeType(value, targetType);
+
+                    objProperty.SetValue(obj, converted, null);
                 }
             }
             return obj;
         }
-        catch(Exception ex)
+        catch
         {
             return obj;
         }

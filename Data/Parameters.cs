@@ -74,7 +74,7 @@ public class Parameters
         oP.DbType = dbType;
         oP.Size = -1;
         oP.SourceColumn = "";
-        _Command.Parameters.Add(oP);
+        _Command.Parameters.Add(oP.DbParameter);
         return oP;
     }
     /// <summary>
@@ -85,20 +85,13 @@ public class Parameters
     /// <returns></returns>
     public Parameter Add(string name, object value)
     {
-        try
-        {
-            Parameter oP = new Parameter(oCn);
-            oP.ParameterName = name;
-            oP.Value = value;
-            oP.Size = -1;
-            oP.SourceColumn = "";
-            _Command.Parameters.Add(oP.DbParameter);
-            return oP;
-        }
-        catch (Exception e)
-        {
-            throw (e);
-        }
+        Parameter oP = new Parameter(oCn);
+        oP.ParameterName = name;
+        oP.Value = value;
+        oP.Size = -1;
+        oP.SourceColumn = "";
+        _Command.Parameters.Add(oP.DbParameter);
+        return oP;
     }
     /// <summary>
     /// 
@@ -107,15 +100,8 @@ public class Parameters
     /// <returns></returns>
     public Parameter Add(Parameter oParam)
     {
-        try
-        {
-            _Command.Parameters.Add(oParam.DbParameter);
-            return oParam;
-        }
-        catch (Exception e)
-        {
-            throw (e);
-        }
+        _Command.Parameters.Add(oParam.DbParameter);
+        return oParam;
     }
     /// <summary>
     /// 
@@ -123,30 +109,23 @@ public class Parameters
     /// <param name="strParameterString">[nomecampo]=[valuecampo]&[nomecampo]=[valuecampo]&[nomecampo]=[valuecampo]</param>
     public void AddParameterString(string strParameterString)
     {
-        try
+        if (strParameterString == null || strParameterString.Trim().Equals(""))
+            return;
+        //
+        string[] strNameFileds = ParseStringParmas(strParameterString, 0);
+        string[] strValuesFileds = ParseStringParmas(strParameterString, 1);
+        //
+        for (int j = 0; j < strNameFileds.Length; j++)
         {
-            if (strParameterString == null || strParameterString.Trim().Equals(""))
-                return;
-            //
-            string[] strNameFileds = ParseStringParmas(strParameterString, 0);
-            string[] strValuesFileds = ParseStringParmas(strParameterString, 1);
-            //
-            for (int j = 0; j < strNameFileds.Length; j++)
-            {
-                Parameter oP = new Parameter(oCn);
-                oP.ParameterName = strNameFileds[j];
-                oP.Size = -1;
-                oP.SourceColumn = "";
-                if (strValuesFileds[j].Equals("#NULL#"))
-                    oP.Value = "";
-                else
-                    oP.Value = strValuesFileds[j];
-                _Command.Parameters.Add(oP.DbParameter);
-            }
-        }
-        catch (Exception e)
-        {
-            throw (e);
+            Parameter oP = new Parameter(oCn);
+            oP.ParameterName = strNameFileds[j];
+            oP.Size = -1;
+            oP.SourceColumn = "";
+            if (strValuesFileds[j].Equals("#NULL#"))
+                oP.Value = "";
+            else
+                oP.Value = strValuesFileds[j];
+            _Command.Parameters.Add(oP.DbParameter);
         }
     }
     /// <summary>

@@ -203,6 +203,11 @@ public class SymmetricCryptAlgorithm : IDisposable
         if (_useSecureMode)
             return DecryptSecure(cryptoText, key);
 
+        return DecryptLegacy(cryptoText, key);
+    }
+
+    private string DecryptLegacy(string cryptoText, string key)
+    {
         // Convert from base 64 string to bytes
         byte[] cryptoByte = Convert.FromBase64String(cryptoText);
         byte[] keyByte = GetLegalKey(key);
@@ -300,33 +305,32 @@ public class SymmetricCryptAlgorithm : IDisposable
             throw new ArgumentNullException(nameof(password));
         
         // Generate random salt and IV
-        byte[] salt = new byte[16];
-        byte[] iv = new byte[mCryptoService.BlockSize / 8];
-        using (var rng = RandomNumberGenerator.Create())
-        {
-            rng.GetBytes(salt);
-            rng.GetBytes(iv);
-        }
-        
+        byte[] salt = RandomNumberGenerator.GetBytes(16);
+        byte[] iv = RandomNumberGenerator.GetBytes(mCryptoService.BlockSize / 8);
+
         // Derive key using PBKDF2
-        using var pbkdf2 = new Rfc2898DeriveBytes(password, salt, PBKDF2_ITERATIONS, HashAlgorithmName.SHA256);
-        byte[] key = pbkdf2.GetBytes(mCryptoService.KeySize / 8);
-        
-        mCryptoService.Key = key;
-        mCryptoService.IV = iv;
-        
-        using var ms = new MemoryStream();
-        // Prepend salt and IV to output
-        ms.Write(salt, 0, salt.Length);
-        ms.Write(iv, 0, iv.Length);
-        
-        using (var cs = new CryptoStream(ms, mCryptoService.CreateEncryptor(), CryptoStreamMode.Write))
+        byte[] key = Rfc2898DeriveBytes.Pbkdf2(password, salt, PBKDF2_ITERATIONS, HashAlgorithmName.SHA256, mCryptoService.KeySize / 8);
+
+        try
         {
-            cs.Write(plainBytes, 0, plainBytes.Length);
-            cs.FlushFinalBlock();
+            using var ms = new MemoryStream();
+            // Prepend salt and IV to output
+            ms.Write(salt, 0, salt.Length);
+            ms.Write(iv, 0, iv.Length);
+
+            using var encryptor = mCryptoService.CreateEncryptor(key, iv);
+            using (var cs = new CryptoStream(ms, encryptor, CryptoStreamMode.Write))
+            {
+                cs.Write(plainBytes, 0, plainBytes.Length);
+                cs.FlushFinalBlock();
+            }
+
+            return ms.ToArray();
         }
-        
-        return ms.ToArray();
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
     }
     
     /// <summary>
@@ -368,18 +372,22 @@ public class SymmetricCryptAlgorithm : IDisposable
         Array.Copy(cipherBytes, 16, iv, 0, ivLength);
         
         // Derive key using PBKDF2
-        using var pbkdf2 = new Rfc2898DeriveBytes(password, salt, PBKDF2_ITERATIONS, HashAlgorithmName.SHA256);
-        byte[] key = pbkdf2.GetBytes(mCryptoService.KeySize / 8);
-        
-        mCryptoService.Key = key;
-        mCryptoService.IV = iv;
-        
-        int cipherDataLength = cipherBytes.Length - 16 - ivLength;
-        using var ms = new MemoryStream(cipherBytes, 16 + ivLength, cipherDataLength);
-        using var cs = new CryptoStream(ms, mCryptoService.CreateDecryptor(), CryptoStreamMode.Read);
-        using var output = new MemoryStream();
-        cs.CopyTo(output);
-        return output.ToArray();
+        byte[] key = Rfc2898DeriveBytes.Pbkdf2(password, salt, PBKDF2_ITERATIONS, HashAlgorithmName.SHA256, mCryptoService.KeySize / 8);
+
+        try
+        {
+            int cipherDataLength = cipherBytes.Length - 16 - ivLength;
+            using var ms = new MemoryStream(cipherBytes, 16 + ivLength, cipherDataLength);
+            using var decryptor = mCryptoService.CreateDecryptor(key, iv);
+            using var cs = new CryptoStream(ms, decryptor, CryptoStreamMode.Read);
+            using var output = new MemoryStream();
+            cs.CopyTo(output);
+            return output.ToArray();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
     }
 
     /// <summary>
@@ -435,10 +443,11 @@ public class SymmetricCryptAlgorithm : IDisposable
         if (payload.Length < headerSize)
             throw new ArgumentException("Invalid authenticated ciphertext length.", nameof(cipherText));
 
-        byte[] salt = payload[..16];
-        byte[] nonce = payload[16..28];
-        byte[] tag = payload[28..44];
-        byte[] cipherBytes = payload[44..];
+        ReadOnlySpan<byte> payloadSpan = payload;
+        ReadOnlySpan<byte> salt = payloadSpan[..16];
+        ReadOnlySpan<byte> nonce = payloadSpan[16..28];
+        ReadOnlySpan<byte> tag = payloadSpan[28..44];
+        ReadOnlySpan<byte> cipherBytes = payloadSpan[44..];
         byte[] plainBytes = new byte[cipherBytes.Length];
         byte[] key = Rfc2898DeriveBytes.Pbkdf2(password, salt, PBKDF2_AEAD_ITERATIONS, HashAlgorithmName.SHA256, 32);
 
@@ -472,16 +481,7 @@ public class SymmetricCryptAlgorithm : IDisposable
         }
 
         usedLegacyFormat = true;
-        bool prevMode = _useSecureMode;
-        _useSecureMode = false;
-        try
-        {
-            return Decrypt(cipherText, password);
-        }
-        finally
-        {
-            _useSecureMode = prevMode;
-        }
+        return DecryptLegacy(cipherText, password);
     }
 
     public void Dispose()
@@ -544,11 +544,11 @@ public class AsymmetricCryptAlgorithm
 
     private ServiceProviderEnum mAlgorithm;
     /// <summary>
-    /// Inizializza una nuova istanza della classe, per default viene utilizzato l'algoritmo DSA.
+    /// Inizializza una nuova istanza della classe, per default viene utilizzato l'algoritmo RSA.
     /// </summary>
     public AsymmetricCryptAlgorithm()
     {
-        mAlgorithm = ServiceProviderEnum.DSA;
+        mAlgorithm = ServiceProviderEnum.RSA;
     }
     /// <summary>
     /// Inizializza una nuova istanza della classe.
@@ -585,18 +585,12 @@ public class AsymmetricCryptAlgorithm
     //
     private AsymmetricAlgorithm CreateProvider()
     {
-        AsymmetricAlgorithm oAA = null;
-        // Select asymmetric algorithm
-        switch (mAlgorithm)
+        return mAlgorithm switch
         {
-            case ServiceProviderEnum.RSA:
-                oAA = new RSACryptoServiceProvider();
-                break;
-            case ServiceProviderEnum.DSA:
-                oAA = new DSACryptoServiceProvider();
-                break;
-        }
-        return oAA;
+            ServiceProviderEnum.RSA => RSA.Create(2048),
+            ServiceProviderEnum.DSA => DSA.Create(),
+            _ => throw new NotSupportedException($"Unsupported asymmetric algorithm '{mAlgorithm}'.")
+        };
     }
     /// <summary>
     /// Genartore di chiavi.
@@ -605,7 +599,7 @@ public class AsymmetricCryptAlgorithm
     public CryptKeys CreateKeys()
     {
         CryptKeys oKeys = new CryptKeys();
-        AsymmetricAlgorithm oAA = CreateProvider();
+        using AsymmetricAlgorithm oAA = CreateProvider();
         oKeys.PrivateKey = oAA.ToXmlString(true);
         oKeys.PublicKey = oAA.ToXmlString(false);
         return oKeys;
@@ -618,10 +612,9 @@ public class AsymmetricCryptAlgorithm
     /// <returns>Stringa crittografata.</returns>
     public virtual string Encrypt(string cryptoText, CryptKeys cPublicKey)
     {
-        byte[] cryptoByte = System.Text.Encoding.ASCII.GetBytes(cryptoText);
-        //byte[] cryptoByte = Convert.FromBase64String(cryptoText);
+        byte[] cryptoByte = Encoding.UTF8.GetBytes(cryptoText);
         byte[] cryptoByte2 = Encrypt(cryptoByte, cPublicKey);
-        return System.Convert.ToBase64String(cryptoByte2);
+        return Convert.ToBase64String(cryptoByte2);
     }
     /// <summary>
     /// Consente la decrittografia della stringa specificata mediante chiave privata.
@@ -631,9 +624,9 @@ public class AsymmetricCryptAlgorithm
     /// <returns>Stringa in chiaro.</returns>
     public virtual string Decrypt(string cryptoText, CryptKeys cPrivateKey)
     {
-        byte[] cryptoByte = System.Convert.FromBase64String(cryptoText);
+        byte[] cryptoByte = Convert.FromBase64String(cryptoText);
         byte[] cryptoByte2 = Decrypt(cryptoByte, cPrivateKey);
-        return System.Text.Encoding.ASCII.GetString(cryptoByte2);
+        return Encoding.UTF8.GetString(cryptoByte2);
     }
 
     //public static byte[] StringToByteArray(string str)
@@ -661,10 +654,10 @@ public class AsymmetricCryptAlgorithm
         switch (mAlgorithm)
         {
             case ServiceProviderEnum.RSA:
-                using (var rsa = new RSACryptoServiceProvider(2048))
+                using (var rsa = RSA.Create())
                 {
                     rsa.FromXmlString((string)cPublicKey.PublicKey);
-                    return rsa.Encrypt(cryptoBuffer, false);
+                    return rsa.Encrypt(cryptoBuffer, RSAEncryptionPadding.OaepSHA256);
                 }
             default:
                 throw new NotSupportedException($"Encryption is not supported for algorithm '{mAlgorithm}'. Use ServiceProviderEnum.RSA.");
@@ -681,10 +674,10 @@ public class AsymmetricCryptAlgorithm
         switch (mAlgorithm)
         {
             case ServiceProviderEnum.RSA:
-                using (var rsa = new RSACryptoServiceProvider(2048))
+                using (var rsa = RSA.Create())
                 {
                     rsa.FromXmlString((string)cPrivateKey.PrivateKey);
-                    return rsa.Decrypt(cryptoBuffer, false);
+                    return rsa.Decrypt(cryptoBuffer, RSAEncryptionPadding.OaepSHA256);
                 }
             default:
                 throw new NotSupportedException($"Decryption is not supported for algorithm '{mAlgorithm}'. Use ServiceProviderEnum.RSA.");
@@ -699,6 +692,7 @@ public class AsymmetricCryptAlgorithm
 public class HashAlgorithm : IDisposable
 {
     private System.Security.Cryptography.HashAlgorithm mCryptoService;
+    private readonly object _hashLock = new();
     private bool _disposed = false;
     /// <summary>
     /// Providers supportati.
@@ -745,6 +739,8 @@ public class HashAlgorithm : IDisposable
             case ServiceProviderEnum.SHA512:
                 mCryptoService = SHA512.Create(); //new SHA512Managed();
                 break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(serviceProvider), serviceProvider, "Unsupported hash algorithm.");
         }
     }
 
@@ -755,8 +751,11 @@ public class HashAlgorithm : IDisposable
     /// <returns>Stringa contenente il valore hash.</returns>
     public virtual string Generate(byte[] oBuffer)
     {
-        byte[] cryptoByte = mCryptoService.ComputeHash(oBuffer);
-        return Convert.ToBase64String(cryptoByte, 0, cryptoByte.Length);
+        lock (_hashLock)
+        {
+            byte[] cryptoByte = mCryptoService.ComputeHash(oBuffer);
+            return Convert.ToBase64String(cryptoByte, 0, cryptoByte.Length);
+        }
     }
 
     /// <summary>
@@ -766,8 +765,11 @@ public class HashAlgorithm : IDisposable
     /// <returns>Stringa contenente il valore hash.</returns>
     public virtual string Generate(string plainText)
     {
-        byte[] cryptoByte = mCryptoService.ComputeHash(ASCIIEncoding.ASCII.GetBytes(plainText));
-        return Convert.ToBase64String(cryptoByte, 0, cryptoByte.Length);
+        lock (_hashLock)
+        {
+            byte[] cryptoByte = mCryptoService.ComputeHash(Encoding.UTF8.GetBytes(plainText));
+            return Convert.ToBase64String(cryptoByte, 0, cryptoByte.Length);
+        }
     }
 
     public void Dispose()

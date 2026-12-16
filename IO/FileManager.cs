@@ -5,7 +5,7 @@
 public class FileManager
 {
     // Directory base per validazione path (null = nessuna restrizione)
-    private static string? _allowedBasePath = null;
+    private static volatile string? _allowedBasePath = null;
     
     /// <summary>
     /// Imposta una directory base. Tutte le operazioni file saranno ristrette a questa directory.
@@ -31,27 +31,18 @@ public class FileManager
     /// <summary>
     /// Valida e normalizza un path, prevenendo path traversal attacks.
     /// </summary>
-    private static string ValidatePath(string path)
+    internal static string ValidatePath(string path)
     {
         if (string.IsNullOrEmpty(path))
             throw new ArgumentNullException(nameof(path));
-        
-        // Normalizza il path
-        string fullPath = Path.GetFullPath(path);
-        
-        // Se è impostata una base path, verifica che il path sia strettamente al suo interno
+
         string? allowed = _allowedBasePath;
         if (!string.IsNullOrEmpty(allowed))
         {
-            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            string allowedNoSep = allowed.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (!fullPath.Equals(allowedNoSep, comparison) && !fullPath.StartsWith(allowed, comparison))
-            {
-                throw new UnauthorizedAccessException("Access denied: path is outside allowed directory");
-            }
+            return Solution.Security.InputGuard.ValidateSafePath(path, allowed, nameof(path));
         }
-        
-        return fullPath;
+
+        return Path.GetFullPath(path);
     }
     
     /// <summary>

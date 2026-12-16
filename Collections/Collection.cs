@@ -10,6 +10,7 @@ public class Collection : ISerializable
     public event ParamEventHandler OnAdd;
     public event ParamEventHandler OnRemove;
     public event ParamEventHandler OnRemoveFromIndex;
+    private readonly object _syncRoot = new();
     ArrayList arKeys;
     Hashtable htColl;
     /// <summary>
@@ -19,7 +20,7 @@ public class Collection : ISerializable
     {
         get
         {
-            lock (this)
+            lock (_syncRoot)
             {
                 if (arKeys == null || htColl == null)
                     return 0;
@@ -57,49 +58,60 @@ public class Collection : ISerializable
     /// <summary>
     /// Viene restituita la chiave per l'indice specificato.
     /// </summary>
-    /// <param name="index">Indice per cui Ë necessario che sia restituita una chiave.</param>
+    /// <param name="index">Indice per cui √® necessario che sia restituita una chiave.</param>
     /// <returns>La chiave selezionata.</returns>
     public object GetKey(int index)
     {
-        return arKeys[index];
+        lock (_syncRoot)
+        {
+            return arKeys[index];
+        }
     }
 
     /// <summary>
     /// Viene restituito il valore per l'indice specificato.
     /// </summary>
-    /// <param name="index">Indice per cui Ë necessario che sia restituito un valore.</param>
+    /// <param name="index">Indice per cui √® necessario che sia restituito un valore.</param>
     /// <returns>Il valore selezionato.</returns>
     public object GetValue(int index)
     {
-        return this[arKeys[index]];
+        lock (_syncRoot)
+        {
+            return htColl[arKeys[index]];
+        }
     }
     /// <summary>
     /// Viene restituito l'indice per la chiave specificata.
     /// </summary>
-    /// <param name="key">Chiave per cui Ë necessario che sia restituito l'indice.</param>
+    /// <param name="key">Chiave per cui √® necessario che sia restituito l'indice.</param>
     /// <returns>L'indice selezionato.</returns>
     public int GetIndex(object key)
     {
-        return arKeys.IndexOf(key);
+        lock (_syncRoot)
+        {
+            return arKeys.IndexOf(key);
+        }
     }
     /// <summary>
     /// Viene restituito il valore per la chiave specificata.
     /// </summary>
-    /// <param name="key">Chiave per cui Ë necessario che sia restituito il valore.</param>
+    /// <param name="key">Chiave per cui √® necessario che sia restituito il valore.</param>
     /// <returns>Valore selezionato.</returns>
     public object this[object Key]
     {
         get
         {
-            lock (this)
+            lock (_syncRoot)
             {
                 return htColl[Key];
             }
         }
         set
         {
-            lock (this)
+            lock (_syncRoot)
             {
+                if (!htColl.ContainsKey(Key))
+                    arKeys.Add(Key);
                 htColl[Key] = value;
             }
         }
@@ -117,7 +129,7 @@ public class Collection : ISerializable
         }
     }
     /// <summary>
-    /// Inizializza una nuova istanza vuota della classe, con la capacit‡ iniziale specificata.
+    /// Inizializza una nuova istanza vuota della classe, con la capacit√† iniziale specificata.
     /// </summary>
     public Collection(int capacity)
     {
@@ -154,7 +166,7 @@ public class Collection : ISerializable
     /// <param name="Key">Chivae</param>
     /// <param name="Obj">Valore</param>
     /// <param name="sOperation">Operazioni possibili "add, remove"</param>
-    /// <returns>True se l'operazione Ë andata a buon fine, False altrimenti.</returns>
+    /// <returns>True se l'operazione √® andata a buon fine, False altrimenti.</returns>
     public bool AdavancedOperator(object Key, object Obj, string sOperation)
     {
         lock (this)
@@ -215,7 +227,7 @@ public class Collection : ISerializable
         lock (this)
         {
             if (htColl.ContainsKey(Key))
-                throw new Exception("Chiave gi‡ presente");
+                throw new Exception("Chiave gi√† presente");
             htColl.Add(Key, Obj);
             arKeys.Add(Key);
             if (OnAdd != null)
@@ -306,7 +318,7 @@ public class Collection : ISerializable
         lock (this)
         {
             if (htColl.ContainsKey(Key))
-                throw new Exception("Chiave gi‡ presente");
+                throw new Exception("Chiave gi√† presente");
             htColl.Add(Key, Obj);
             arKeys.Insert(index, Key);
             if (OnAdd != null)

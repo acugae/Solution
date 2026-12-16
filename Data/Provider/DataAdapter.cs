@@ -3,7 +3,7 @@ namespace Solution.Data.Provider;
 /// <summary>
 /// Rappresenta un gruppo di comandi SQL e una connessione a un database utilizzati per riempire la classe DataSet e aggiornare l'origine dati. 
 /// </summary>
-public class DataAdapter
+public class DataAdapter : IDisposable
 {
     private readonly DbDataAdapter dataAdapter;
     private Connection oCn;
@@ -67,16 +67,7 @@ public class DataAdapter
     /// <returns></returns>
     public System.Int32 Fill(DataSet dataSet, string srcTable)
     {
-        DataSet oDS = new DataSet();
-        int result = dataAdapter.Fill(oDS);
-        oDS.Tables[0].TableName = srcTable;
-        if (!dataAdapter.TableMappings.Contains(srcTable))
-            dataAdapter.TableMappings.Add(srcTable, srcTable);
-        dataSet.Tables.Add(oDS.Tables[0].Copy());
-        oDS.Tables.Clear();
-        oDS.Clear();
-        oDS = null;
-        return result;
+        return dataAdapter.Fill(dataSet, srcTable);
     }
     /// <summary>
     /// 
@@ -184,5 +175,11 @@ public class DataAdapter
     {
         get { return dataAdapter.DeleteCommand; }
         set { dataAdapter.DeleteCommand = value; }
+    }
+
+    public void Dispose()
+    {
+        dataAdapter?.Dispose();
+        GC.SuppressFinalize(this);
     }
 }

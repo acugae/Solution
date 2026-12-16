@@ -27,9 +27,9 @@ public class SecurityHardeningTests
     }
 
     [Fact]
-    public void AsymmetricCryptAlgorithm_DefaultDsa_ThrowsInsteadOfReturningPlaintext()
+    public void AsymmetricCryptAlgorithm_Dsa_ThrowsInsteadOfReturningPlaintext()
     {
-        var dsa = new AsymmetricCryptAlgorithm();
+        var dsa = new AsymmetricCryptAlgorithm(AsymmetricCryptAlgorithm.ServiceProviderEnum.DSA);
         var keys = new CryptKeys { PublicKey = "<RSAKeyValue/>", PrivateKey = "<RSAKeyValue/>" };
 
         Assert.Throws<NotSupportedException>(() => dsa.Encrypt("segreto", keys));
@@ -259,6 +259,127 @@ public class SecurityHardeningTests
 
         Assert.Equal(typeof(CyclicNode), InputGuard.ValidateAllowedType(typeof(CyclicNode), typeof(object)));
         Assert.Throws<UnauthorizedAccessException>(() => InputGuard.ValidateAllowedType(typeof(CyclicNode), typeof(IDisposable)));
+        Assert.False(InputGuard.IsSafeSqlFragment("1=1 UNION SELECT password FROM Users"));
+        Assert.False(InputGuard.IsSafeSqlFragment("1=1 # comment"));
+    }
+
+    [Fact]
+    public void Jwt_RejectsNoneAlgorithm_AndDoesNotMutateCallerValidationParameters()
+    {
+        const string key = "super-secret-key-with-more-than-32-bytes!";
+        Assert.Throws<ArgumentException>(() =>
+            JWT.Create(key, 5, [new System.Security.Claims.Claim("sub", "1")], Microsoft.IdentityModel.Tokens.SecurityAlgorithms.None));
+
+        string token = JWT.Create(key, 5, [new System.Security.Claims.Claim("sub", "42")]);
+        var callerParams = new Microsoft.IdentityModel.Tokens.TokenValidationParameters
+        {
+            ValidateIssuer = false,
+            ValidateAudience = false,
+            ValidateIssuerSigningKey = true,
+            ValidateLifetime = true
+        };
+
+        var claims = JWT.Read(key, token, callerParams);
+        Assert.Contains(claims, c => c.Type == "sub" && c.Value == "42");
+        Assert.Null(callerParams.IssuerSigningKey);
+    }
+
+    [Fact]
+    public void AsymmetricCryptAlgorithm_DefaultsToRsa2048OaepSha256_WithUtf8RoundTrip()
+    {
+        var crypto = new AsymmetricCryptAlgorithm();
+        var keys = crypto.CreateKeys();
+        const string message = "Caffè €100 — test RSA OAEP-SHA256";
+
+        string encrypted = crypto.Encrypt(message, keys);
+        string decrypted = crypto.Decrypt(encrypted, keys);
+        Assert.Equal(message, decrypted);
+    }
+
+    [Fact]
+    public void Zip_CompressObjectAndDecompressObject_RoundTripWorks()
+    {
+        var zip = new ZIP();
+        var payload = new Dictionary<string, string> { ["k1"] = "valore", ["k2"] = "€123" };
+
+        byte[] compressed = zip.CompressObject(payload);
+        var restored = zip.DecompressObject<Dictionary<string, string>>(compressed);
+
+        Assert.NotNull(restored);
+        Assert.Equal("valore", restored!["k1"]);
+        Assert.Equal("€123", restored["k2"]);
+    }
+
+    [Fact]
+    public void Xls_SanitizesCsvHeadersAndExcelFormulas_WithoutAlteringNegativeNumbers()
+    {
+        var dt = new System.Data.DataTable();
+        dt.Columns.Add("=Header");
+        dt.Columns.Add("Amount");
+        dt.Rows.Add("=SUM(A1:A2)", "-42.50");
+
+        var xls = new XLS();
+        string csv = xls.ConvertDataTableToCSV(dt);
+        Assert.Contains("'=Header", csv);
+        Assert.Contains("'=SUM(A1:A2)", csv);
+
+        byte[] xlsxBytes = xls.GetXLSXFromDatatable(dt, 2, showColumnName: true);
+        using var ms = new MemoryStream(xlsxBytes);
+        using var wb = xls.ReadFromStreamXLSX(ms);
+        var sheet = wb.GetSheetAt(0);
+        Assert.Equal("'=SUM(A1:A2)", sheet.GetRow(1).GetCell(0).StringCellValue);
+        Assert.Equal("-42.50", sheet.GetRow(1).GetCell(1).StringCellValue);
+    }
+
+    [Fact]
+    public void GCollection_IndexerSetOnNewKey_KeepsCountSynchronized()
+    {
+        var col = new Solution.Collections.GCollection<string, int>();
+        col["first"] = 10;
+        col["second"] = 20;
+        col["first"] = 99;
+
+        Assert.Equal(2, col.Count);
+        Assert.Equal(99, col["first"]);
+        Assert.Equal("second", col.GetKey(1));
+    }
+
+    [Fact]
+    public void SolutionMapper_SupportsReverseMapAndNullableConversion()
+    {
+        var mapper = new Solution.SolutionMapper.SolutionMapper();
+        var rule = new Solution.SolutionMapper.SolutionMappingExpression<NullableSource, NullableDest>();
+        rule.ForMember(d => d.Name, s => s.Name);
+        mapper.AddMapping(rule);
+        mapper.AddMapping(rule.ReverseMap());
+
+        var dest = mapper.Map<NullableSource, NullableDest>(new NullableSource { Name = "Alice", Age = "42" });
+        Assert.Equal("Alice", dest.Name);
+        Assert.Equal(42, dest.Age);
+
+        var back = mapper.Map<NullableDest, NullableSource>(dest);
+        Assert.Equal("Alice", back.Name);
+        Assert.Equal("42", back.Age);
+    }
+
+    [Fact]
+    public void StringAdvance_EasterMonday_IsNotWorkingDay()
+    {
+        // Pasqua 2026: 5 aprile 2026 -> Lunedì dell'Angelo: 6 aprile 2026
+        Assert.False(new StringAdvance("2026-04-06").IsDataLavorativa());
+        Assert.True(new StringAdvance("2026-04-07").IsDataLavorativa());
+    }
+
+    private sealed class NullableSource
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Age { get; set; } = string.Empty;
+    }
+
+    private sealed class NullableDest
+    {
+        public string Name { get; set; } = string.Empty;
+        public int? Age { get; set; }
     }
 
     private sealed class CyclicNode

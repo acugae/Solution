@@ -8,91 +8,80 @@ public interface IMailsProvider
 }
 public class SMTP : IMailsProvider
 {
-    string host;
+    string host = string.Empty;
+    public bool EnableSsl { get; set; } = true;
+
+    private static string SanitizeHeader(string? value)
+        => string.IsNullOrEmpty(value) ? string.Empty : value.Replace("\r", string.Empty).Replace("\n", string.Empty);
+
+    private static string? GetOptionalColumn(DataRow row, string columnName)
+        => row.Table.Columns.Contains(columnName) && row[columnName] != DBNull.Value
+            ? row[columnName]?.ToString()
+            : null;
 
     public void AddToQueue(DataRow row)
     {
-        string sFrom = row["ml_body"].ToString();
-        string sTo = row["ml_body"].ToString();
-        string sCC = row["ml_body"].ToString();
-        string Subject = row["ml_body"].ToString();
-        string sBody = row["ml_body"].ToString();
-        string sFile = row["ml_body"].ToString();
-        bool? IsHtml = (bool?)row["ml_body"];
-        string sBcc = row["ml_body"].ToString();
+        string sFrom = SanitizeHeader(GetOptionalColumn(row, "ml_from"));
+        string sTo = SanitizeHeader(GetOptionalColumn(row, "ml_to"));
+        string? sCC = GetOptionalColumn(row, "ml_cc");
+        string Subject = SanitizeHeader(GetOptionalColumn(row, "ml_subject"));
+        string sBody = GetOptionalColumn(row, "ml_body") ?? string.Empty;
+        string? sFile = GetOptionalColumn(row, "ml_file");
+        bool isHtml = row.Table.Columns.Contains("ml_isHtml") && row["ml_isHtml"] != DBNull.Value && Convert.ToBoolean(row["ml_isHtml"]);
+        string? sBcc = GetOptionalColumn(row, "ml_bcc");
 
-        MailAddress SendFrom = new MailAddress(sFrom);
-        MailMessage MyMessage = new MailMessage();
+        using MailMessage MyMessage = new MailMessage();
+        MyMessage.From = new MailAddress(sFrom);
 
-        MyMessage.From = SendFrom;
-        string[] sVTo = sTo.Replace(";", ",").Split(',');
-        for (int i = 0; i < sVTo.Length; i++)
+        string[] sVTo = sTo.Replace(";", ",").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (string recipient in sVTo)
+            MyMessage.To.Add(SanitizeHeader(recipient));
+
+        if (!string.IsNullOrWhiteSpace(sCC))
         {
-            if (!sVTo[i].Trim().Equals(""))
-                MyMessage.To.Add(sVTo[i].Trim());
+            foreach (string recipient in sCC.Replace(";", ",").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                MyMessage.CC.Add(SanitizeHeader(recipient));
         }
-        if (sCC != null)
+
+        if (!string.IsNullOrWhiteSpace(sBcc))
         {
-            string[] sVCC = sCC.Replace(";", ",").Split(',');
-            for (int i = 0; i < sVCC.Length; i++)
-            {
-                if (!sVCC[i].Trim().Equals(""))
-                    MyMessage.CC.Add(sVCC[i].Trim());
-            }
+            foreach (string recipient in sBcc.Replace(";", ",").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                MyMessage.Bcc.Add(SanitizeHeader(recipient));
         }
-        if (sBcc != null)
-        {
-            string[] sVBcc = sBcc.Replace(";", ",").Split(',');
-            for (int i = 0; i < sVBcc.Length; i++)
-            {
-                if (!sVBcc[i].Trim().Equals(""))
-                    MyMessage.Bcc.Add(sVBcc[i].Trim());
-            }
-        }
+
         MyMessage.Subject = Subject;
-        MyMessage.IsBodyHtml = IsHtml.Value;
+        MyMessage.IsBodyHtml = isHtml;
         MyMessage.Body = sBody;
-        //
-        if (IsHtml.Value)
-        {
+        if (isHtml)
             MyMessage.BodyEncoding = Encoding.UTF8;
-            AlternateView av = AlternateView.CreateAlternateViewFromString(sBody, null, MediaTypeNames.Text.Html);
-            MyMessage.AlternateViews.Add(av);
-        }
-        //
-        if (sFile != null)
+
+        if (!string.IsNullOrWhiteSpace(sFile))
         {
-            Attachment attachFile = new Attachment(sFile);
-            MyMessage.Attachments.Add(attachFile);
+            FileManager.ValidatePath(sFile);
+            MyMessage.Attachments.Add(new Attachment(sFile));
         }
-        SmtpClient emailClient = new SmtpClient(host);
+
+        using SmtpClient emailClient = new SmtpClient(host) { EnableSsl = EnableSsl };
         emailClient.Send(MyMessage);
     }
 
     public void Run()
     {
-
     }
 
     public void SetConfig(Dictionary<string, string> parameters, DB _oDB, XML _oXML = null)
     {
-        try
-        {
-            host = parameters.Where(x => x.Key == "host").FirstOrDefault().Value;
-        }
-        catch (Exception ex)
-        {
-            throw ex;
-        }
+        host = parameters.FirstOrDefault(x => x.Key == "host").Value ?? string.Empty;
+        if (parameters.TryGetValue("enableSsl", out var sslVal) && bool.TryParse(sslVal, out var ssl))
+            EnableSsl = ssl;
     }
 
     void IMailsProvider.Close()
     {
-        throw new NotImplementedException();
+        Close();
     }
 
     private void Close()
     {
-
     }
 }

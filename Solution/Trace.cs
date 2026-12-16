@@ -134,7 +134,9 @@ public class Trace
             return;
         if (intLevel <= iLevel)
         {
-            System.Diagnostics.Trace.WriteLine(print(sMessage), intLevel >= 0 && intLevel < osLevel.Length ? osLevel[intLevel] : "Unknown");
+            var levels = Volatile.Read(ref osLevel);
+            string category = levels != null && intLevel >= 0 && intLevel < levels.Length ? levels[intLevel] : "Unknown";
+            System.Diagnostics.Trace.WriteLine(print(sMessage), category);
             System.Diagnostics.Trace.Flush();
         }
     }
@@ -147,7 +149,9 @@ public class Trace
             return;
         if (intLevel <= iLevel)
         {
-            System.Diagnostics.Trace.WriteLineIf(condition, print(sMessage), intLevel >= 0 && intLevel < osLevel.Length ? osLevel[intLevel] : "Unknown");
+            var levels = Volatile.Read(ref osLevel);
+            string category = levels != null && intLevel >= 0 && intLevel < levels.Length ? levels[intLevel] : "Unknown";
+            System.Diagnostics.Trace.WriteLineIf(condition, print(sMessage), category);
             System.Diagnostics.Trace.Flush();
         }
     }
@@ -159,7 +163,8 @@ public class Trace
         {
             if (bPrintDateTime)
                 sResult += DateTime.Now.ToString(sFormatDateTime) + " ";
-            sResult += sMessage;
+            string sanitized = string.IsNullOrEmpty(sMessage) ? string.Empty : sMessage.Replace("\r", "\\r").Replace("\n", "\\n");
+            sResult += sanitized;
             return sResult;
         }
         catch (Exception ex)

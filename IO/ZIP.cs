@@ -14,49 +14,56 @@ public class ZIP
     
     public byte[] CompressObject(object obj, bool leaveOpen = false)
     {
-        using (MemoryStream ms = new MemoryStream())
+        byte[] raw = Binary.ObjectToByteArray(obj) ?? Array.Empty<byte>();
+        using MemoryStream ms = new MemoryStream();
+        using (GZipStream zs = new GZipStream(ms, CompressionMode.Compress, leaveOpen: true))
         {
-            using (GZipStream zs = new GZipStream(ms, CompressionMode.Compress, leaveOpen))
-            {
-                //BinaryFormatter bf = new BinaryFormatter();
-                //bf.Serialize(zs, obj);
-                return Binary.ObjectToByteArray(zs);
-            }
-            //return ms.ToArray();
+            zs.Write(raw, 0, raw.Length);
         }
+        return ms.ToArray();
     }
 
-    public object DecompressObject(byte[] data, bool leaveOpen = false)
+    public T? DecompressObject<T>(byte[] data, bool leaveOpen = false)
     {
-        using (MemoryStream ms = new MemoryStream(data))
+        if (data == null || data.Length == 0)
+            return default;
+
+        using MemoryStream ms = new MemoryStream(data);
+        using GZipStream zs = new GZipStream(ms, CompressionMode.Decompress, leaveOpen);
+        using MemoryStream output = new MemoryStream();
+        byte[] buffer = new byte[8192];
+        long total = 0;
+        int read;
+        while ((read = zs.Read(buffer, 0, buffer.Length)) > 0)
         {
-            using (GZipStream zs = new GZipStream(ms, CompressionMode.Decompress, leaveOpen))
-            {
-                //BinaryFormatter bf = new BinaryFormatter();
-                //return bf.Deserialize(zs);
-                return Binary.ByteArrayToObject<object>(data);
-            }
+            total += read;
+            if (total > MaxExtractSize)
+                throw new InvalidOperationException($"Zip bomb protection: decompressed object exceeds size limit ({MaxExtractSize / (1024 * 1024)}MB)");
+            output.Write(buffer, 0, read);
         }
+        return Binary.ByteArrayToObject<T>(output.ToArray());
     }
+
+    public object? DecompressObject(byte[] data, bool leaveOpen = false)
+        => DecompressObject<object>(data, leaveOpen);
 
     public byte[] Zip(Dictionary<string, byte[]> files)
     {
-        var outputMemStream = new MemoryStream();
-
-        var zipStream = new ZipOutputStream(outputMemStream);
-
-        zipStream.SetLevel(9);
-        foreach (var file in files)
+        using var outputMemStream = new MemoryStream();
+        using (var zipStream = new ZipOutputStream(outputMemStream))
         {
-            zipStream.PutNextEntry(new ZipEntry(file.Key)
+            zipStream.IsStreamOwner = false;
+            zipStream.SetLevel(6);
+            foreach (var file in files)
             {
-                Size = file.Value.Length
-            });
-            zipStream.Write(file.Value, 0, file.Value.Length);
-            zipStream.Flush();
+                zipStream.PutNextEntry(new ZipEntry(file.Key)
+                {
+                    Size = file.Value.Length
+                });
+                zipStream.Write(file.Value, 0, file.Value.Length);
+            }
+            zipStream.Finish();
         }
-        zipStream.Finish();
-        outputMemStream.Position = 0;
         return outputMemStream.ToArray();
     }
 
@@ -73,14 +80,18 @@ public class ZIP
             ZipEntry currentEntry;
             while ((currentEntry = zipStream.GetNextEntry()) != null)
             {
+                if (currentEntry.IsDirectory)
+                    continue;
+
                 // Protezione Zip Bomb: verifica numero file
                 fileCount++;
                 if (fileCount > MaxFileCount)
                     throw new InvalidOperationException($"Zip bomb protection: exceeded maximum file count ({MaxFileCount})");
                 
-                // Protezione Path Traversal: verifica nome file (inclusi path radicati, drive-relative e traversal)
+                // Protezione Path Traversal: verifica nome file (inclusi path radicati, drive-relative, NUL e traversal)
                 string entryName = currentEntry.Name;
                 if (string.IsNullOrWhiteSpace(entryName)
+                    || entryName.Contains('\0')
                     || entryName.Contains("..")
                     || Path.IsPathRooted(entryName)
                     || entryName.StartsWith('/')

@@ -4,6 +4,22 @@ using System.IdentityModel.Tokens.Jwt;
 namespace Solution.Security;
 public class JWT
 {
+    private static readonly JwtSecurityTokenHandler SharedHandler = new();
+    private static readonly string[] AllowedHmacAlgorithms =
+    [
+        SecurityAlgorithms.HmacSha256,
+        SecurityAlgorithms.HmacSha384,
+        SecurityAlgorithms.HmacSha512
+    ];
+
+    private static int GetMinimumKeyBytes(string algorithm) => algorithm switch
+    {
+        SecurityAlgorithms.HmacSha256 => 32,
+        SecurityAlgorithms.HmacSha384 => 48,
+        SecurityAlgorithms.HmacSha512 => 64,
+        _ => throw new ArgumentException($"Unsupported or unsafe JWT signing algorithm '{algorithm}'. Allowed: HS256, HS384, HS512.", nameof(algorithm))
+    };
+
     /// <summary>
     /// Legge e valida un token JWT (validazione base per retrocompatibilità).
     /// Per una validazione completa usare ReadSecure().
@@ -16,7 +32,6 @@ public class JWT
         if (string.IsNullOrEmpty(sToken))
             throw new ArgumentNullException(nameof(sToken));
 
-        var tokenHandler = new JwtSecurityTokenHandler();
         var validationParameters = new TokenValidationParameters
         {
             ValidateIssuer = false,
@@ -24,9 +39,10 @@ public class JWT
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Key)),
             ValidateIssuerSigningKey = true,
             ValidateLifetime = true,
+            ValidAlgorithms = AllowedHmacAlgorithms,
             ClockSkew = TimeSpan.Zero
         };
-        tokenHandler.ValidateToken(sToken, validationParameters, out SecurityToken validatedToken);
+        SharedHandler.ValidateToken(sToken, validationParameters, out SecurityToken validatedToken);
 
         var jwtToken = (JwtSecurityToken)validatedToken;
         return jwtToken.Claims.ToArray();
@@ -37,13 +53,17 @@ public class JWT
         if (validationParameters == null)
             throw new ArgumentNullException(nameof(validationParameters));
 
-        if (validationParameters.IssuerSigningKey == null && !string.IsNullOrEmpty(Key))
+        var effectiveParameters = validationParameters.Clone();
+        if (effectiveParameters.IssuerSigningKey == null && !string.IsNullOrEmpty(Key))
         {
-            validationParameters.IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Key));
+            effectiveParameters.IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Key));
+        }
+        if (effectiveParameters.ValidAlgorithms == null)
+        {
+            effectiveParameters.ValidAlgorithms = AllowedHmacAlgorithms;
         }
 
-        var tokenHandler = new JwtSecurityTokenHandler();
-        tokenHandler.ValidateToken(sToken, validationParameters, out SecurityToken validatedToken);
+        SharedHandler.ValidateToken(sToken, effectiveParameters, out SecurityToken validatedToken);
         var jwtToken = (JwtSecurityToken)validatedToken;
         return jwtToken.Claims.ToArray();
     }
@@ -63,38 +83,45 @@ public class JWT
             throw new ArgumentNullException(nameof(key));
         if (string.IsNullOrEmpty(token))
             throw new ArgumentNullException(nameof(token));
-        
-        // Verifica lunghezza minima chiave (almeno 32 caratteri per HMAC-SHA256)
-        if (key.Length < 32)
-            throw new ArgumentException("Key must be at least 32 characters for security", nameof(key));
-            
-        var tokenHandler = new JwtSecurityTokenHandler();
+
+        byte[] keyBytes = Encoding.UTF8.GetBytes(key);
+        if (keyBytes.Length < 32)
+            throw new ArgumentException("Key must be at least 32 bytes (UTF-8) for security", nameof(key));
+
         var validationParameters = new TokenValidationParameters
         {
             ValidateIssuer = !string.IsNullOrEmpty(validIssuer),
             ValidIssuer = validIssuer,
             ValidateAudience = !string.IsNullOrEmpty(validAudience),
             ValidAudience = validAudience,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)),
+            IssuerSigningKey = new SymmetricSecurityKey(keyBytes),
             ValidateIssuerSigningKey = true,  // SEMPRE validare la firma
             ValidateLifetime = true,
-            ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256, SecurityAlgorithms.HmacSha384, SecurityAlgorithms.HmacSha512 },
+            ValidAlgorithms = AllowedHmacAlgorithms,
             ClockSkew = TimeSpan.FromMinutes(1) // Tolleranza minima per clock skew
         };
-        
-        tokenHandler.ValidateToken(token, validationParameters, out SecurityToken validatedToken);
+
+        SharedHandler.ValidateToken(token, validationParameters, out SecurityToken validatedToken);
         var jwtToken = (JwtSecurityToken)validatedToken;
         return jwtToken.Claims.ToArray();
     }
-    
-    public static string Create(string Key, int expiderMinutes, Claim[] addClaims, string Algorithm = SecurityAlgorithms.HmacSha256)
+
+    public static string Create(string Key, int expiderMinutes, Claim[]? addClaims, string Algorithm = SecurityAlgorithms.HmacSha256)
     {
-        List<Claim> claims = [
-                        new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-                        new Claim(JwtRegisteredClaimNames.Iat, ((DateTimeOffset)DateTime.UtcNow).ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64),
-                        new Claim(JwtRegisteredClaimNames.Exp, ((DateTimeOffset)DateTime.UtcNow.AddMinutes(expiderMinutes)).ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64),
-                        .. addClaims.ToArray(),
-                    ];
+        if (string.IsNullOrEmpty(Key))
+            throw new ArgumentNullException(nameof(Key));
+        if (expiderMinutes <= 0)
+            throw new ArgumentException("Expiration must be positive", nameof(expiderMinutes));
+        _ = GetMinimumKeyBytes(Algorithm);
+
+        List<Claim> claims =
+        [
+            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new Claim(JwtRegisteredClaimNames.Iat, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64),
+            new Claim(JwtRegisteredClaimNames.Exp, DateTimeOffset.UtcNow.AddMinutes(expiderMinutes).ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64),
+        ];
+        if (addClaims != null)
+            claims.AddRange(addClaims.Where(c => c != null));
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Key));
         var signIn = new SigningCredentials(key, Algorithm);
@@ -102,45 +129,47 @@ public class JWT
             claims,
             signingCredentials: signIn);
 
-        return new JwtSecurityTokenHandler().WriteToken(token);
+        return SharedHandler.WriteToken(token);
     }
-    
+
     /// <summary>
     /// Crea un token JWT con issuer e audience (RACCOMANDATO).
     /// </summary>
-    /// <param name="key">Chiave segreta (minimo 32 caratteri)</param>
+    /// <param name="key">Chiave segreta (minimo 32/48/64 byte UTF-8 in base all'algoritmo)</param>
     /// <param name="expirationMinutes">Minuti di validità del token</param>
     /// <param name="claims">Claims da includere nel token</param>
     /// <param name="issuer">Issuer del token</param>
     /// <param name="audience">Audience del token</param>
     /// <param name="algorithm">Algoritmo di firma (default: HmacSha256)</param>
     /// <returns>Token JWT firmato</returns>
-    public static string CreateSecure(string key, int expirationMinutes, Claim[] claims, 
+    public static string CreateSecure(string key, int expirationMinutes, Claim[]? claims,
         string issuer, string audience, string algorithm = SecurityAlgorithms.HmacSha256)
     {
         if (string.IsNullOrEmpty(key))
             throw new ArgumentNullException(nameof(key));
-        if (key.Length < 32)
-            throw new ArgumentException("Key must be at least 32 characters for security", nameof(key));
+        int minBytes = GetMinimumKeyBytes(algorithm);
+        byte[] keyBytes = Encoding.UTF8.GetBytes(key);
+        if (keyBytes.Length < minBytes)
+            throw new ArgumentException($"Key must be at least {minBytes} bytes (UTF-8) for {algorithm}", nameof(key));
         if (expirationMinutes <= 0)
             throw new ArgumentException("Expiration must be positive", nameof(expirationMinutes));
         if (string.IsNullOrEmpty(issuer))
             throw new ArgumentNullException(nameof(issuer));
         if (string.IsNullOrEmpty(audience))
             throw new ArgumentNullException(nameof(audience));
-            
+
         var allClaims = new List<Claim>
         {
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
             new Claim(JwtRegisteredClaimNames.Iat, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64),
         };
-        
-        if (claims != null)
-            allClaims.AddRange(claims);
 
-        var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key));
+        if (claims != null)
+            allClaims.AddRange(claims.Where(c => c != null));
+
+        var securityKey = new SymmetricSecurityKey(keyBytes);
         var credentials = new SigningCredentials(securityKey, algorithm);
-        
+
         var token = new JwtSecurityToken(
             issuer: issuer,
             audience: audience,
@@ -149,6 +178,6 @@ public class JWT
             expires: DateTime.UtcNow.AddMinutes(expirationMinutes),
             signingCredentials: credentials);
 
-        return new JwtSecurityTokenHandler().WriteToken(token);
+        return SharedHandler.WriteToken(token);
     }
 }

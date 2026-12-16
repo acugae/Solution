@@ -90,7 +90,7 @@ public class ConnectionBuilder
     /// <param name="server">Nome server</param>
     /// <param name="database">Nome database</param>
     /// <param name="integratedSecurity">Usa Windows Authentication</param>
-    public ConnectionBuilder ForSqlServer(string server, string database, bool integratedSecurity = true, bool trustServerCertificate = true)
+    public ConnectionBuilder ForSqlServer(string server, string database, bool integratedSecurity = true, bool trustServerCertificate = false)
     {
         _providerKey = "sqldb";
         var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder
@@ -107,7 +107,7 @@ public class ConnectionBuilder
     /// <summary>
     /// Costruisce la connessione con i parametri SQL Server (user/password).
     /// </summary>
-    public ConnectionBuilder ForSqlServer(string server, string database, string user, string password, bool trustServerCertificate = true)
+    public ConnectionBuilder ForSqlServer(string server, string database, string user, string password, bool trustServerCertificate = false)
     {
         _providerKey = "sqldb";
         var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder

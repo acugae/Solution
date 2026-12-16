@@ -17,7 +17,7 @@ public class XML
     /// </summary>
     public XML()
     {
-        _registry = new XmlDocument();
+        _registry = new XmlDocument { XmlResolver = null };
         _registry.LoadXml(CreateXML());
     }
 

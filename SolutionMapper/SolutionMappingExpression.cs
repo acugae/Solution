@@ -317,7 +317,7 @@ public class SolutionMappingExpression<TSource, TDest> : ISolutionMappingExpress
             var destPropReverse = typeof(TDest).GetProperty(destProp.Name);
             if (srcProp != null && destPropReverse != null)
             {
-                reverse.Members.Add((destPropReverse, d => srcProp.GetValue(d), valueConverter));
+                reverse.Members.Add((srcProp, d => destPropReverse.GetValue(d), valueConverter));
             }
         }
         foreach (var ignored in IgnoredMembers)
@@ -360,7 +360,7 @@ public class SolutionMappingExpression<TSource, TDest> : ISolutionMappingExpress
             var destPropReverse = typeof(TDest).GetProperty(destProp.Name);
             if (srcProp != null && destPropReverse != null)
             {
-                reverse.Members.Add((destPropReverse, d => srcProp.GetValue(d), valueConverter));
+                reverse.Members.Add((srcProp, d => destPropReverse.GetValue(d), valueConverter));
             }
         }
         foreach (var ignored in IgnoredMembers)

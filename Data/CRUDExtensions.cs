@@ -173,6 +173,8 @@ public static class CRUDExtensions
     public static bool Exists(this CRUD crud, string tableName, object where)
     {
         var find = new CRUDFind(tableName);
+        find.Fields = new List<string> { "1" };
+        find.Pagination.offset = 0;
         find.Pagination.size = 1;
         foreach (var kvp in where.ToDictionary())
         {

@@ -3,15 +3,14 @@ public class XLS
 {
     public void WriteToFile(string sFileXLS, IWorkbook hssfworkbook)
     {
-        FileStream file = new FileStream(sFileXLS, FileMode.Create);
-        hssfworkbook.Write(file, false);
-        file.Close();
+        using FileStream file = new FileStream(sFileXLS, FileMode.Create, FileAccess.Write, FileShare.None);
+        hssfworkbook.Write(file, leaveOpen: true);
     }
 
     public byte[] Write(IWorkbook hssfworkbook)
     {
-        MemoryStream oM = new MemoryStream();
-        hssfworkbook.Write(oM, false);
+        using MemoryStream oM = new MemoryStream();
+        hssfworkbook.Write(oM, leaveOpen: true);
         return oM.ToArray();
     }
 
@@ -48,15 +47,8 @@ public class XLS
 
     public HSSFWorkbook ReadFromFile(string sFileXLS)
     {
-        try
-        {
-            HSSFWorkbook oH = new HSSFWorkbook(new FileStream(sFileXLS, FileMode.Open));
-            return oH;
-        }
-        catch (IOException)
-        {
-            throw;
-        }
+        using FileStream fs = new FileStream(sFileXLS, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return new HSSFWorkbook(fs);
     }
 
     public HSSFWorkbook ReadFromStream(Stream oFile)
@@ -74,15 +66,8 @@ public class XLS
 
     public XSSFWorkbook ReadFromFileXLSX(string sFileXLSX)
     {
-        try
-        {
-            XSSFWorkbook oH = new XSSFWorkbook(new FileStream(sFileXLSX, FileMode.Open));
-            return oH;
-        }
-        catch (IOException)
-        {
-            throw;
-        }
+        using FileStream fs = new FileStream(sFileXLSX, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return new XSSFWorkbook(fs);
     }
 
     public XSSFWorkbook ReadFromStreamXLSX(Stream oFile)
@@ -152,7 +137,7 @@ public class XLS
                     ICell cell = row.CreateCell(j);
                     if (j < oValues.Length)
                     {
-                        cell.SetCellValue(oValues[j].ToString());
+                        cell.SetCellValue(SanitizeExcelText(oValues[j]?.ToString()));
                     }
                     //if (bIsNew)
                     //    cell.CellStyle = style1;
@@ -233,7 +218,7 @@ public class XLS
         {
             int iRiga = 0;
             int iMaxLCols = numCol;
-            HSSFWorkbook workbook = this.NewFile();
+            using HSSFWorkbook workbook = this.NewFile();
             ISheet sheet = workbook.GetSheet("Foglio 1");
             ICellStyle style1 = workbook.CreateCellStyle();
 
@@ -272,7 +257,7 @@ public class XLS
                     ICell cell = row.CreateCell(j);
                     if (j < oValues.Length)
                     {
-                        cell.SetCellValue(oValues[j].ToString());
+                        cell.SetCellValue(SanitizeExcelText(oValues[j]?.ToString()));
                     }
                     if (bIsNew)
                         cell.CellStyle = style1;
@@ -286,11 +271,27 @@ public class XLS
         return fileExcel;
     }
 
+    private static string SanitizeExcelText(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return string.Empty;
+        string trimmed = value.TrimStart();
+        if (trimmed.Length == 0)
+            return value;
+        char first = trimmed[0];
+        if (first is '=' or '@' or '\t' or '\r')
+            return "'" + value;
+        if ((first is '+' or '-') && !decimal.TryParse(trimmed, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out _))
+            return "'" + value;
+        return value;
+    }
+
     private static string SanitizeCsvCell(object? value, string separator = ";")
     {
         string text = value?.ToString() ?? string.Empty;
-        // Neutralizza CSV Formula Injection (=, +, -, @, TAB, CR)
-        if (text.Length > 0 && (text[0] == '=' || text[0] == '+' || text[0] == '-' || text[0] == '@' || text[0] == '\t' || text[0] == '\r'))
+        // Neutralizza CSV Formula Injection (=, +, -, @, TAB, CR) anche preceduti da spazi
+        string trimmed = text.TrimStart();
+        if (trimmed.Length > 0 && (trimmed[0] == '=' || trimmed[0] == '+' || trimmed[0] == '-' || trimmed[0] == '@' || text[0] == '\t' || text[0] == '\r'))
             text = "'" + text;
 
         if (text.Contains(separator) || text.Contains('"') || text.Contains('\n') || text.Contains('\r'))
@@ -326,7 +327,7 @@ public class XLS
         {
             int iRiga = 0;
             int iMaxLCols = numCol;
-            XSSFWorkbook workbook = this.NewFileXLSX();
+            using XSSFWorkbook workbook = this.NewFileXLSX();
             ISheet sheet = workbook.GetSheet("Foglio 1");
             ICellStyle style1 = workbook.CreateCellStyle();
 
@@ -364,7 +365,7 @@ public class XLS
                     ICell cell = row.CreateCell(j);
                     if (j < oValues.Length)
                     {
-                        cell.SetCellValue(oValues[j].ToString());
+                        cell.SetCellValue(SanitizeExcelText(oValues[j]?.ToString()));
                     }
                     if (bIsNew)
                         cell.CellStyle = style1;
@@ -389,7 +390,7 @@ public class XLS
         {
             var row = worksheet.GetRow(i);
 
-            if (this.IsEmptyRow(row))
+            if (row != null && this.IsEmptyRow(row))
                 _sheet.RemoveRow(row);
 
         }
@@ -398,26 +399,35 @@ public class XLS
         return _sheet;
     }
 
-    public bool IsEmptyRow(IRow row)
+    public bool IsEmptyRow(IRow? row)
     {
+        if (row == null)
+            return true;
         return (row.Cells.Where(x => String.IsNullOrEmpty(x.ToString())).Count() == row.Cells.Count);
     }
 
     public DataTable ConvertCSVtoDataTable(string strFilePath, char sSeparator = ';', bool bAutoGenerateProgressiveColumn = false)
     {
         DataTable dt = new DataTable();
-        StreamReader sr = new StreamReader(strFilePath);
+        using StreamReader sr = new StreamReader(strFilePath);
         if (!bAutoGenerateProgressiveColumn)
         {
-            string[] headers = sr.ReadLine().Split(sSeparator);
-            foreach (string header in headers)
+            string? headerLine = sr.ReadLine();
+            if (headerLine != null)
             {
-                dt.Columns.Add(header);
+                string[] headers = headerLine.Split(sSeparator);
+                foreach (string header in headers)
+                {
+                    dt.Columns.Add(header);
+                }
             }
         }
         while (!sr.EndOfStream)
         {
-            string[] row = sr.ReadLine().Split(sSeparator);
+            string? line = sr.ReadLine();
+            if (line == null)
+                continue;
+            string[] row = line.Split(sSeparator);
             if (dt.Columns == null || dt.Columns.Count == 0)
             {
                 for (int indexColumn = 0; indexColumn < row.Length; indexColumn++)
@@ -426,7 +436,8 @@ public class XLS
                 }
             }
             DataRow dr = dt.NewRow();
-            for (int i = 0; i < row.Length; i++)
+            int maxCols = Math.Min(row.Length, dt.Columns.Count);
+            for (int i = 0; i < maxCols; i++)
             {
                 dr[i] = row[i];
             }
@@ -443,7 +454,7 @@ public class XLS
         {
             foreach (DataColumn col in oDT.Columns)
             {
-                columnNames.Add(col.ColumnName);
+                columnNames.Add(SanitizeCsvCell(col.ColumnName, sSeparator));
             }
             sb.AppendLine(string.Join(sSeparator, columnNames));
         }

@@ -5,7 +5,6 @@ using System.Collections.ObjectModel;
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Data.Common;
-using System.Data.SqlClient;
 using System.Dynamic;
 using System.Linq;
 using System.Linq.Expressions;
@@ -365,6 +364,7 @@ namespace Solution.DbOperations
                 throw new ArgumentNullException(nameof(options.tableName));
             }
 
+            string safeDestinationTable = SqlSecurityHelper.QuoteIdentifier(options.tableName, nameof(options.tableName));
             var fieldsCreate = GetProperties<TSource>(options.primaryKeys, options.includeColumns, options.excludeColumns);
 
             if (options.Connection.State == ConnectionState.Closed) options.Connection.Open();
@@ -376,46 +376,64 @@ namespace Solution.DbOperations
                 options.Transaction = options.Connection.BeginTransaction();
             }
 
-            if (options.dropTableIfExist)
+            try
             {
-                DropTable(opt =>
+                if (options.dropTableIfExist)
                 {
-                    opt.useIfExist = options.dropTableIfExist;
-                    opt.tableName = options.tableName;
-                    opt.Connection = options.Connection;
-                    opt.Transaction = options.Transaction;
-                });
-            }
-
-            if (options.createTableIfNotExist)
-            {
-                CreateTable<TSource>(opt =>
-                {
-                    opt.tableName = options.tableName;
-                    opt.primaryKey = options.primaryKeys;
-                    opt.primaryKeyAutoIncrement = options.primaryKeyAutoIncrement;
-                    opt.excludeColumns = options.excludeColumns;
-                    opt.includeColumns = options.includeColumns;
-                    opt.dropIfExists = options.dropTableIfExist;
-                    opt.excludePrimaryKeyColumns = options.excludePrimaryKeyColumns;
-                    opt.Connection = options.Connection;
-                    opt.Transaction = options.Transaction;
-                });
-            }
-
-            using (SqlBulkCopy bulkCopy = new SqlBulkCopy(options.Connection as SqlConnection, SqlBulkCopyOptions.KeepNulls | SqlBulkCopyOptions.KeepIdentity, options.Transaction as SqlTransaction))
-            {
-                bulkCopy.DestinationTableName = $"{options.tableName}";
-                bulkCopy.BulkCopyTimeout = options.ConnectionTimeout;
-                bulkCopy.ColumnMappings.Clear();
-                fieldsCreate.ForEach(e => bulkCopy.ColumnMappings.Add(new SqlBulkCopyColumnMapping(e.Name, e.Name)));
-
-                using (GenericListDataReader<TSource> dataReader = new GenericListDataReader<TSource>(data, fieldsCreate.Select(s => s.fieldInfo).ToList()))
-                {
-                    bulkCopy.WriteToServer(dataReader);
+                    DropTable(opt =>
+                    {
+                        opt.useIfExist = options.dropTableIfExist;
+                        opt.tableName = options.tableName;
+                        opt.Connection = options.Connection;
+                        opt.Transaction = options.Transaction;
+                    });
                 }
 
-                //bulkCopy.Close();
+                if (options.createTableIfNotExist)
+                {
+                    CreateTable<TSource>(opt =>
+                    {
+                        opt.tableName = options.tableName;
+                        opt.primaryKey = options.primaryKeys;
+                        opt.primaryKeyAutoIncrement = options.primaryKeyAutoIncrement;
+                        opt.excludeColumns = options.excludeColumns;
+                        opt.includeColumns = options.includeColumns;
+                        opt.dropIfExists = false;
+                        opt.excludePrimaryKeyColumns = options.excludePrimaryKeyColumns;
+                        opt.Connection = options.Connection;
+                        opt.Transaction = options.Transaction;
+                    });
+                }
+
+                using (SqlBulkCopy bulkCopy = new SqlBulkCopy(options.Connection as SqlConnection, SqlBulkCopyOptions.KeepNulls | SqlBulkCopyOptions.KeepIdentity, options.Transaction as SqlTransaction))
+                {
+                    bulkCopy.DestinationTableName = safeDestinationTable;
+                    bulkCopy.BulkCopyTimeout = options.ConnectionTimeout;
+                    bulkCopy.ColumnMappings.Clear();
+                    fieldsCreate.ForEach(e => bulkCopy.ColumnMappings.Add(new SqlBulkCopyColumnMapping(e.Name, e.Name)));
+
+                    using (GenericListDataReader<TSource> dataReader = new GenericListDataReader<TSource>(data, fieldsCreate.Select(s => s.fieldInfo).ToList()))
+                    {
+                        bulkCopy.WriteToServer(dataReader);
+                    }
+                }
+
+                if (internalTransaction)
+                    options.Transaction.Commit();
+            }
+            catch
+            {
+                if (internalTransaction)
+                    options.Transaction?.Rollback();
+                throw;
+            }
+            finally
+            {
+                if (internalTransaction)
+                {
+                    options.Transaction?.Dispose();
+                    options.Transaction = null;
+                }
             }
         }
 
@@ -581,8 +599,9 @@ namespace Solution.DbOperations
         }
         public static void BulkUpdate<TSource>(IEnumerable<TSource> data, IBulkUpdateOptions<TSource> options)
         {
-            SqlSecurityHelper.QuoteIdentifier(options.tableName, nameof(options.tableName));
-            string tempTable = $"{options.tableName}_{Guid.NewGuid():N}";
+            string safeTable = SqlSecurityHelper.QuoteIdentifier(options.tableName, nameof(options.tableName));
+            string tempTable = $"{options.tableName.Replace(".", "_")}_{Guid.NewGuid():N}";
+            string safeTempTable = SqlSecurityHelper.QuoteIdentifier(tempTable, nameof(tempTable));
             string joinParams = "";
 
             if (string.IsNullOrEmpty(options.tableName))
@@ -604,47 +623,73 @@ namespace Solution.DbOperations
                 options.Transaction = options.Connection.BeginTransaction();
             }
 
-            BulkInsert(data, new BulkInsertOptions<TSource>()
+            try
             {
-                Connection = options.Connection,
-                Transaction = options.Transaction,
-                tableName = tempTable,
-                primaryKeys = options.joinColumns,
-                includeColumns = options.includeColumns,
-                excludeColumns = options.excludeColumns,
-                dropTableIfExist = true,
-                createTableIfNotExist = true,
-                excludeprimaryKeys = options.excludeprimaryKeys
-            });
+                BulkInsert(data, new BulkInsertOptions<TSource>()
+                {
+                    Connection = options.Connection,
+                    Transaction = options.Transaction,
+                    tableName = tempTable,
+                    primaryKeys = options.joinColumns,
+                    includeColumns = options.includeColumns,
+                    excludeColumns = options.excludeColumns,
+                    dropTableIfExist = true,
+                    createTableIfNotExist = true,
+                    excludeprimaryKeys = options.excludeprimaryKeys
+                });
 
+                var fieldsCreate = GetProperties<TSource>(options.joinColumns, null, options.excludeColumns, null);
+                joinParams = string.Join(" AND ", fieldsCreate.OrderBy(p => p.Order).Where(p => p.IsPrimaryKey).Select(s =>
+                {
+                    string col = SqlSecurityHelper.QuoteIdentifier(s.Name);
+                    return $" [ExtendedRes].{col} = [ExtendedTemp].{col}";
+                }));
 
+                if (string.IsNullOrEmpty(joinParams))
+                {
+                    throw new Exception("Nessuna chiave di confronto impostata,la tabella non ha una PrimaryKey, popolare il metodo 'joinColumns'");
+                }
 
-            var fieldsCreate = GetProperties<TSource>(options.joinColumns, null, options.excludeColumns, null);
-            joinParams = string.Join(" AND ", fieldsCreate.OrderBy(p => p.Order).Where(p => p.IsPrimaryKey).Select(s => $" [ExtendedRes].{s.Name} = [ExtendedTemp].{s.Name}"));
+                var fieldsUpdatelist = GetFields(options.fieldsToUpdate);
+                var fieldsUpdate = "";
+                if (fieldsUpdatelist.Any())
+                {
+                    fieldsUpdate = string.Join(" , ", fieldsUpdatelist.Select(s =>
+                    {
+                        string col = SqlSecurityHelper.QuoteIdentifier(s);
+                        return $" {col} = [ExtendedTemp].{col}";
+                    }));
+                }
 
-            if (string.IsNullOrEmpty(joinParams))
-            {
-                throw new Exception("Nessuna chiave di confronto impostata,la tabella non ha una PrimaryKey, popolare il metodo 'joinColumns'");
+                string safeJoinSql = Solution.Security.InputGuard.ValidateSqlFragment(options.joinSql, nameof(options.joinSql));
+                string safeWhereSql = Solution.Security.InputGuard.ValidateSqlFragment(options.otherSqlWhereCondition, nameof(options.otherSqlWhereCondition));
+
+                string query = $"UPDATE [ExtendedRes] " +
+                               $" SET {fieldsUpdate} " +
+                               $" FROM {safeTempTable} as [ExtendedTemp] " +
+                               $" INNER JOIN {safeTable} as [ExtendedRes] on {joinParams} {safeJoinSql} " +
+                               $"{(!string.IsNullOrEmpty(safeWhereSql) ? " WHERE " + safeWhereSql : "")}; " +
+                               $"DROP TABLE {safeTempTable};";
+
+                ExecuteCommand(options, query);
+
+                if (internalTransaction)
+                    options.Transaction.Commit();
             }
-
-            var fieldsUpdatelist = GetFields(options.fieldsToUpdate);
-            var fieldsUpdate = "";
-            if (fieldsUpdatelist.Any())
+            catch
             {
-                fieldsUpdate = string.Join(" , ", fieldsUpdatelist.Select(s => $" {s} = [ExtendedTemp].{s}"));
+                if (internalTransaction)
+                    options.Transaction?.Rollback();
+                throw;
             }
-
-            string safeJoinSql = Solution.Security.InputGuard.ValidateSqlFragment(options.joinSql, nameof(options.joinSql));
-            string safeWhereSql = Solution.Security.InputGuard.ValidateSqlFragment(options.otherSqlWhereCondition, nameof(options.otherSqlWhereCondition));
-
-            string query = $"UPDATE [ExtendedRes] " +
-                           $" SET {fieldsUpdate} " +
-                           $" FROM [{tempTable}] as [ExtendedTemp] " +
-                           $" INNER JOIN [{options.tableName}] as [ExtendedRes] on {joinParams} {safeJoinSql} " +
-                           $"{(!string.IsNullOrEmpty(safeWhereSql) ? " WHERE " + safeWhereSql : "")}; " +
-                           $"DROP TABLE [{tempTable}];";
-
-            ExecuteCommand(options, query);
+            finally
+            {
+                if (internalTransaction)
+                {
+                    options.Transaction?.Dispose();
+                    options.Transaction = null;
+                }
+            }
         }
 
         public static IEnumerable<TRes> BulkUpdateWithResult<TContext, TSource, TRes>(this IDatabase<TContext> context, IEnumerable<TSource> data, Action<IBulkUpdateOptions<TSource>> action) where TSource : class, new() where TRes : class, new()
@@ -702,8 +747,9 @@ namespace Solution.DbOperations
         }
         public static IEnumerable<TRes> BulkUpdateWithResult<TSource, TRes>(IEnumerable<TSource> data, IBulkUpdateOptions<TSource> options) where TSource : class, new() where TRes : class, new()
         {
-            SqlSecurityHelper.QuoteIdentifier(options.tableName, nameof(options.tableName));
-            string tempTable = $"{options.tableName}_{Guid.NewGuid():N}";
+            string safeTable = SqlSecurityHelper.QuoteIdentifier(options.tableName, nameof(options.tableName));
+            string tempTable = $"{options.tableName.Replace(".", "_")}_{Guid.NewGuid():N}";
+            string safeTempTable = SqlSecurityHelper.QuoteIdentifier(tempTable, nameof(tempTable));
             string joinParams = "";
 
             if (string.IsNullOrEmpty(options.tableName))
@@ -730,77 +776,108 @@ namespace Solution.DbOperations
                 options.Transaction = options.Connection.BeginTransaction();
             }
 
-            CreateTable<TSource>(opt =>
+            try
             {
-                opt.Connection = options.Connection;
-                opt.Transaction = options.Transaction;
-                opt.tableName = tempTable;
-                opt.primaryKey = options.joinColumns;
-                opt.excludeColumns = options.excludeColumns;
-                opt.includeColumns = options.includeColumns;
-                opt.dropIfExists = true;
-                opt.primaryKeyAutoIncrement = false;
-            });
+                CreateTable<TSource>(opt =>
+                {
+                    opt.Connection = options.Connection;
+                    opt.Transaction = options.Transaction;
+                    opt.tableName = tempTable;
+                    opt.primaryKey = options.joinColumns;
+                    opt.excludeColumns = options.excludeColumns;
+                    opt.includeColumns = options.includeColumns;
+                    opt.dropIfExists = true;
+                    opt.primaryKeyAutoIncrement = false;
+                });
 
-            BulkInsert(data, new BulkInsertOptions<TSource>()
-            {
-                Connection = options.Connection,
-                Transaction = options.Transaction,
-                tableName = tempTable,
-                primaryKeys = options.joinColumns,
-                includeColumns = options.includeColumns,
-                excludeColumns = options.excludeColumns,
-                dropTableIfExist = false,
-                createTableIfNotExist = false,
-                excludeprimaryKeys = options.excludeprimaryKeys
-            });
+                BulkInsert(data, new BulkInsertOptions<TSource>()
+                {
+                    Connection = options.Connection,
+                    Transaction = options.Transaction,
+                    tableName = tempTable,
+                    primaryKeys = options.joinColumns,
+                    includeColumns = options.includeColumns,
+                    excludeColumns = options.excludeColumns,
+                    dropTableIfExist = false,
+                    createTableIfNotExist = false,
+                    excludeprimaryKeys = options.excludeprimaryKeys
+                });
 
-            var fieldsCreate = GetProperties<TSource>(options.joinColumns, null, null, null);
-            joinParams = string.Join(" AND ", fieldsCreate.OrderBy(p => p.Order).Where(p => p.IsPrimaryKey).Select(s => $" [ExtendedRes].{s.Name} = [ExtendedTemp].{s.Name}"));
+                var fieldsCreate = GetProperties<TSource>(options.joinColumns, null, null, null);
+                joinParams = string.Join(" AND ", fieldsCreate.OrderBy(p => p.Order).Where(p => p.IsPrimaryKey).Select(s =>
+                {
+                    string col = SqlSecurityHelper.QuoteIdentifier(s.Name);
+                    return $" [ExtendedRes].{col} = [ExtendedTemp].{col}";
+                }));
 
-            if (string.IsNullOrEmpty(joinParams))
-            {
-                throw new Exception("Nessuna chiave di confronto impostata,la tabella non ha una PrimaryKey, popolare il metodo 'joinColumns'");
+                if (string.IsNullOrEmpty(joinParams))
+                {
+                    throw new Exception("Nessuna chiave di confronto impostata,la tabella non ha una PrimaryKey, popolare il metodo 'joinColumns'");
+                }
+
+                var fieldsUpdatelist = GetFields(options.fieldsToUpdate);
+                var fieldsUpdate = "";
+                if (fieldsUpdatelist.Any())
+                {
+                    fieldsUpdate = string.Join(" , ", fieldsUpdatelist.Select(s =>
+                    {
+                        string col = SqlSecurityHelper.QuoteIdentifier(s);
+                        return $" {col} = [ExtendedTemp].{col}";
+                    }));
+                }
+
+                var props = GetProperties(options.primaryKeys, options.includeColumns, options.excludeColumns);
+                var pk = props.Where(p => p.IsPrimaryKey);
+
+                if (!pk.Any())
+                {
+                    throw new ArgumentNullException(nameof(options.primaryKeys));
+                }
+
+                string pkCreateStr = string.Join(",", pk.Select(s => $"{SqlSecurityHelper.QuoteIdentifier(s.Name)} {s.TypeSql} NOT NULL "));
+                string pkStr = string.Join(",", pk.Select(s => SqlSecurityHelper.QuoteIdentifier(s.Name)));
+                string pkStrFromInserted = string.Join(",", pk.Select(s => $" INSERTED.{SqlSecurityHelper.QuoteIdentifier(s.Name)} "));
+                string joinField = string.Join(" AND ", pk.Select(s =>
+                {
+                    string col = SqlSecurityHelper.QuoteIdentifier(s.Name);
+                    return $" tp.{col} = tr.{col} ";
+                }));
+
+                string safeJoinSql = Solution.Security.InputGuard.ValidateSqlFragment(options.joinSql, nameof(options.joinSql));
+                string safeWhereSql = Solution.Security.InputGuard.ValidateSqlFragment(options.otherSqlWhereCondition, nameof(options.otherSqlWhereCondition));
+
+                string query = $"DECLARE @tmpTbl as TABLE(intID bigint not null identity(1,1), {pkCreateStr} ); " +
+                               $"UPDATE [ExtendedRes] " +
+                               $" SET {fieldsUpdate} " +
+                               $" OUTPUT {pkStrFromInserted} INTO @tmpTbl({pkStr}) " +
+                               $" FROM {safeTempTable} as [ExtendedTemp] " +
+                               $" INNER JOIN {safeTable} as [ExtendedRes] on {joinParams} {safeJoinSql} " +
+                               $" {(!string.IsNullOrEmpty(safeWhereSql) ? " WHERE " + safeWhereSql : "")}; " +
+                               $" SELECT tr.* FROM {safeTable} tr " +
+                               $" JOIN @tmpTbl tp on {joinField}; " +
+                               $" DROP TABLE {safeTempTable};";
+
+                var result = ExecuteCommand<TRes>(options, query);
+
+                if (internalTransaction)
+                    options.Transaction.Commit();
+
+                return result;
             }
-
-            var fieldsUpdatelist = GetFields(options.fieldsToUpdate);
-            var fieldsUpdate = "";
-            if (fieldsUpdatelist.Any())
+            catch
             {
-                fieldsUpdate = string.Join(" , ", fieldsUpdatelist.Select(s => $" {s} = [ExtendedTemp].{s}"));
+                if (internalTransaction)
+                    options.Transaction?.Rollback();
+                throw;
             }
-
-            var props = GetProperties(options.primaryKeys, options.includeColumns, options.excludeColumns);
-            var pk = props.Where(p => p.IsPrimaryKey);
-            var joinProps = GetProperties(options.joinColumns);
-            var columns = props.Where(p => !p.IsPrimaryKey)
-                .Select(s => s.Name);
-
-            if (!pk.Any())
+            finally
             {
-                throw new ArgumentNullException(nameof(options.primaryKeys));
+                if (internalTransaction)
+                {
+                    options.Transaction?.Dispose();
+                    options.Transaction = null;
+                }
             }
-
-            string pkCreateStr = string.Join(",", pk.Select(s => $"{s.Name} {s.TypeSql} NOT NULL "));
-            string pkStr = string.Join(",", pk.Select(s => $"{s.Name}"));
-            string pkStrFromInserted = string.Join(",", pk.Select(s => $" INSERTED.{s.Name} "));
-            string joinField = string.Join(" AND ", pk.Select(s => $" tp.{s.Name} = tr.{s.Name} "));
-
-            string safeJoinSql = Solution.Security.InputGuard.ValidateSqlFragment(options.joinSql, nameof(options.joinSql));
-            string safeWhereSql = Solution.Security.InputGuard.ValidateSqlFragment(options.otherSqlWhereCondition, nameof(options.otherSqlWhereCondition));
-
-            string query = $"DECLARE @tmpTbl as TABLE(intID bigint not null identity(1,1), {pkCreateStr} ); " +
-                           $"UPDATE [ExtendedRes] " +
-                           $" SET {fieldsUpdate} " +
-                           $" OUTPUT {pkStrFromInserted} INTO @tmpTbl({pkStr}) " +
-                           $" FROM [{tempTable}] as [ExtendedTemp] " +
-                           $" INNER JOIN [{options.tableName}] as [ExtendedRes] on {joinParams} {safeJoinSql} " +
-                           $" {(!string.IsNullOrEmpty(safeWhereSql) ? " WHERE " + safeWhereSql : "")}; " +
-                           $" SELECT tr.* FROM [{options.tableName}] tr " +
-                           $" JOIN @tmpTbl tp on {joinField}; " +
-                           $" DROP TABLE [{tempTable}];";
-
-            return ExecuteCommand<TRes>(options, query);
         }
 
         #endregion

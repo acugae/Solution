@@ -1,5 +1,5 @@
 namespace Solution.Data.Provider;
-public class Command
+public class Command : IDisposable, IAsyncDisposable
 {
     private Connection connection;
     private DbCommand command;
@@ -58,16 +58,15 @@ public class Command
     /// <returns></returns>
     public int ExecuteNonQuery()
     {
-        try { return command.ExecuteNonQuery(); }
-        catch (Exception e) { throw (e); }
+        return command.ExecuteNonQuery();
     }
-    public async Task<int> ExecuteNonQueryAsync()
+    public Task<int> ExecuteNonQueryAsync()
     {
-        return await command.ExecuteNonQueryAsync();
+        return command.ExecuteNonQueryAsync();
     }
-    public async Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
+    public Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
     {
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+        return command.ExecuteNonQueryAsync(cancellationToken);
     }
     /// <summary>
     /// 
@@ -82,9 +81,13 @@ public class Command
     {
         return command.ExecuteReader();
     }
-    public async Task<DbDataReader> ExecuteReaderAsync()
+    public Task<DbDataReader> ExecuteReaderAsync()
     {
-        return await command.ExecuteReaderAsync();
+        return command.ExecuteReaderAsync();
+    }
+    public Task<DbDataReader> ExecuteReaderAsync(CancellationToken cancellationToken)
+    {
+        return command.ExecuteReaderAsync(cancellationToken);
     }
     /// <summary>
     /// 
@@ -94,9 +97,13 @@ public class Command
     {
         return command.ExecuteScalar();
     }
-    public async Task<object?> ExecuteScalarAsync()
+    public Task<object?> ExecuteScalarAsync()
     {
-        return await command.ExecuteScalarAsync();
+        return command.ExecuteScalarAsync();
+    }
+    public Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken)
+    {
+        return command.ExecuteScalarAsync(cancellationToken);
     }
     /// <summary>
     /// 
@@ -159,6 +166,18 @@ public class Command
         get { return command.UpdatedRowSource; }
         set { command.UpdatedRowSource = value; }
     }
+
+    public void Dispose()
+    {
+        command?.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        GC.SuppressFinalize(this);
+        return command != null ? command.DisposeAsync() : ValueTask.CompletedTask;
+    }
 }
 
 
@@ -169,7 +188,7 @@ using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 
-public class Command : DbCommand
+public class Command : IDisposable, IAsyncDisposable : DbCommand
 {
     private DbCommand _innerCommand;
     private bool _isDisposed;

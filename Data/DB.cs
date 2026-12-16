@@ -1,7 +1,7 @@
 ﻿//namespace Solution.Data;
 using Solution;
 
-public class DB : IDisposable
+public class DB : IDisposable, IAsyncDisposable
 {
     DataManager oData = new();
     private bool _disposed = false;
@@ -18,6 +18,28 @@ public class DB : IDisposable
                 try
                 {
                     oData.Connections[i]?.Dispose();
+                }
+                catch
+                {
+                    // Ignore dispose errors on individual connections
+                }
+            }
+            _disposed = true;
+        }
+        GC.SuppressFinalize(this);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!_disposed)
+        {
+            await CloseAsync().ConfigureAwait(false);
+            for (int i = 0; i < oData.Connections.Count; i++)
+            {
+                try
+                {
+                    if (oData.Connections[i] != null)
+                        await oData.Connections[i].DisposeAsync().ConfigureAwait(false);
                 }
                 catch
                 {
@@ -68,14 +90,10 @@ public class DB : IDisposable
                 try
                 {
                     oData.Connections[i].Open();
-                    Console.WriteLine(" Aperta ");
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine("Errore: " + ex.Message);
-                }
-                finally
-                {
+                    Debug.WriteLine("DB.Open error: " + ex.Message);
                 }
             }
         }
@@ -89,15 +107,10 @@ public class DB : IDisposable
                 try
                 {
                     oData.Connections[i].Close();
-                    Console.WriteLine(" Aperta ");
                 }
                 catch (Exception ex)
                 {
-                    //Logger.WriteLine("????????????? DB CLOSING EXCEPTION ????????? = " + oData.Connections[i].Key + "; error=" + ex.Message + "\n" + ex.StackTrace, Logger.TipoLog.Error);
-                    Console.WriteLine(" Errore ");
-                }
-                finally
-                {
+                    Debug.WriteLine("DB.Close error: " + ex.Message);
                 }
             }
         }
@@ -112,46 +125,22 @@ public class DB : IDisposable
     }
     public DataTable InvokeSQL(string sKey, string sSQL, params Parameter[] pParams)
     {
-        Exception exResult = null;
-        DataTable oDT = null;
-        Connection oConn = (_ModeConnection == enModeConnectionOpen.Whenever ? oData.Connections.Clone(sKey) : oData.Connections[sKey]);
+        bool closeConnection = _ModeConnection == enModeConnectionOpen.Whenever;
+        Connection oConn = (closeConnection ? oData.Connections.Clone(sKey) : oData.Connections[sKey]);
         try
         {
             if (oConn.State == ConnectionState.Closed)
-            {
-                try
-                {
-                    oConn.Open();
-                }
-                catch (Exception ex)
-                {
-                    exResult = ex;
-                }
-                finally
-                {
-                }
-                if (exResult != null)
-                {
-                    if (_ModeConnection == enModeConnectionOpen.Whenever)
-                        oConn.Close();
-                    throw (exResult);
-                }
-            }
-            oDT = oData.Invoke(oConn, sSQL, pParams);
-        }
-        catch (Exception ex)
-        {
-            exResult = ex;
+                oConn.Open();
+            return oData.Invoke(oConn, sSQL, pParams);
         }
         finally
         {
-            if (_ModeConnection == enModeConnectionOpen.Whenever)
+            if (closeConnection)
+            {
                 oConn.Close();
+                oConn.Dispose();
+            }
         }
-        //
-        if (exResult != null)
-            throw (exResult);
-        return oDT;
     }
     public DataTable Invoke(string sSQL, params Parameter[] pParams)
     { 
@@ -159,46 +148,22 @@ public class DB : IDisposable
     }
     public DataTable Invoke(string sKey, string sSQL, params Parameter[] pParams)
     {
-        Exception exResult = null;
-        DataTable oDT = null;
-        Connection oConn = (_ModeConnection == enModeConnectionOpen.Whenever ? oData.Connections.Clone(sKey) : oData.Connections[sKey]);
+        bool closeConnection = _ModeConnection == enModeConnectionOpen.Whenever;
+        Connection oConn = (closeConnection ? oData.Connections.Clone(sKey) : oData.Connections[sKey]);
         try
         {
             if (oConn.State == ConnectionState.Closed)
-            {
-                try
-                {
-                    oConn.Open();
-                }
-                catch (Exception ex)
-                {
-                    exResult = ex;
-                }
-                finally
-                {
-                }
-                if (exResult != null)
-                {
-                    if (_ModeConnection == enModeConnectionOpen.Whenever)
-                        oConn.Close();
-                    throw (exResult);
-                }
-            }
-            oDT = oData.InvokeStore(oConn, sSQL, pParams);
-        }
-        catch (Exception ex)
-        {
-            exResult = ex;
+                oConn.Open();
+            return oData.InvokeStore(oConn, sSQL, pParams);
         }
         finally
         {
-            if (_ModeConnection == enModeConnectionOpen.Whenever)
+            if (closeConnection)
+            {
                 oConn.Close();
+                oConn.Dispose();
+            }
         }
-        //
-        if (exResult != null)
-            throw (exResult);
-        return oDT;
     }
     public DataTable Invoke(string sSQL)
     {
@@ -206,46 +171,22 @@ public class DB : IDisposable
     }
     public DataTable Invoke(string sKey, string sSQL)
     {
-        Exception exResult = null;
-        DataTable oDT = null;
-        Connection oConn = (_ModeConnection == enModeConnectionOpen.Whenever ? oData.Connections.Clone(sKey) : oData.Connections[sKey]);
+        bool closeConnection = _ModeConnection == enModeConnectionOpen.Whenever;
+        Connection oConn = (closeConnection ? oData.Connections.Clone(sKey) : oData.Connections[sKey]);
         try
         {
             if (oConn.State == ConnectionState.Closed)
-            {
-                try
-                {
-                    oConn.Open();
-                }
-                catch (Exception ex)
-                {
-                    exResult = ex;
-                }
-                finally
-                {
-                }
-                if (exResult != null)
-                {
-                    if (_ModeConnection == enModeConnectionOpen.Whenever)
-                        oConn.Close();
-                    throw (exResult);
-                }
-            }
-            oDT = oData.InvokeStore(oConn, sSQL);
-        }
-        catch (Exception ex)
-        {
-            exResult = ex;
+                oConn.Open();
+            return oData.InvokeStore(oConn, sSQL);
         }
         finally
         {
-            if (_ModeConnection == enModeConnectionOpen.Whenever)
+            if (closeConnection)
+            {
                 oConn.Close();
+                oConn.Dispose();
+            }
         }
-        //
-        if (exResult != null)
-            throw (exResult);
-        return oDT;
     }
     public DataTable Get(string sSQL, Dictionary<string, object>? parameters = null)
     {
@@ -253,47 +194,25 @@ public class DB : IDisposable
     }
     public DataTable Get(string sKey, string sSQL, Dictionary<string, object>? parameters = null)
     {
-        Exception exResult = null;
-        DataSet oDS = null;
-        Connection oConn = (_ModeConnection == enModeConnectionOpen.Whenever ? oData.Connections.Clone(sKey) : oData.Connections[sKey]);
+        bool closeConnection = _ModeConnection == enModeConnectionOpen.Whenever;
+        Connection oConn = (closeConnection ? oData.Connections.Clone(sKey) : oData.Connections[sKey]);
         try
         {
             if (oConn.State == ConnectionState.Closed)
-            {
-                try
-                {
-                    oConn.Open();
-                }
-                catch (Exception ex)
-                {
-                    exResult = ex;
-                }
-                finally
-                {
-                }
-                if (exResult != null)
-                {
-                    if (_ModeConnection == enModeConnectionOpen.Whenever)
-                        oConn.Close();
-                    throw (exResult);
-                }
-            }
-            oDS = oData.GetDS(oConn, sSQL, parameters);
-        }
-        catch (Exception ex)
-        {
-            exResult = ex;
+                oConn.Open();
+            DataSet oDS = oData.GetDS(oConn, sSQL, parameters);
+            if (oDS != null && oDS.Tables.Count > 0)
+                return oDS.Tables[0];
+            return null;
         }
         finally
         {
-            if (_ModeConnection == enModeConnectionOpen.Whenever)
+            if (closeConnection)
+            {
                 oConn.Close();
+                oConn.Dispose();
+            }
         }
-        if (exResult != null)
-            throw (exResult);
-        if (oDS != null && oDS.Tables.Count > 0)
-            return oDS.Tables[0];
-        return null;
     }
     public int Execute(string sSQL)
     {
@@ -301,47 +220,22 @@ public class DB : IDisposable
     }
     public int Execute(string sKey, string sSQL)
     {
-        Exception exResult = null;
-        int iResult = -1;
-        Connection oConn = (_ModeConnection == enModeConnectionOpen.Whenever ? oData.Connections.Clone(sKey) : oData.Connections[sKey]);
+        bool closeConnection = _ModeConnection == enModeConnectionOpen.Whenever;
+        Connection oConn = (closeConnection ? oData.Connections.Clone(sKey) : oData.Connections[sKey]);
         try
         {
             if (oConn.State == ConnectionState.Closed)
-            {
-                try
-                {
-                    oConn.Open();
-                }
-                catch (Exception ex)
-                {
-                    exResult = ex;
-                }
-                finally
-                {
-                }
-                if (exResult != null)
-                {
-                    if (_ModeConnection == enModeConnectionOpen.Whenever)
-                        oConn.Close();
-                    throw (exResult);
-                }
-            }
-            DateTime before = DateTime.Now;
-            iResult = oData.ExecuteNonQuery(oConn, sSQL, null);
-            TimeSpan tsDuration = DateTime.Now.Subtract(before);
-        }
-        catch (Exception ex)
-        {
-            exResult = ex;
+                oConn.Open();
+            return oData.ExecuteNonQuery(oConn, sSQL, null);
         }
         finally
         {
-            if (_ModeConnection == enModeConnectionOpen.Whenever)
+            if (closeConnection)
+            {
                 oConn.Close();
+                oConn.Dispose();
+            }
         }
-        if (exResult != null)
-            throw (exResult);
-        return iResult;
     }
 
     public async Task OpenAsync(CancellationToken cancellationToken = default)
@@ -352,12 +246,11 @@ public class DB : IDisposable
             {
                 try
                 {
-                    await oData.Connections[i].OpenAsync(cancellationToken);
-                    Console.WriteLine(" Aperta ");
+                    await oData.Connections[i].OpenAsync(cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine("Errore: " + ex.Message);
+                    Debug.WriteLine("DB.OpenAsync error: " + ex.Message);
                 }
             }
         }
@@ -371,11 +264,11 @@ public class DB : IDisposable
             {
                 try
                 {
-                    await oData.Connections[i].CloseAsync();
+                    await oData.Connections[i].CloseAsync().ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine("Errore: " + ex.Message);
+                    Debug.WriteLine("DB.CloseAsync error: " + ex.Message);
                 }
             }
         }
@@ -392,19 +285,22 @@ public class DB : IDisposable
         try
         {
             if (oConn.State == ConnectionState.Closed)
-                await oConn.OpenAsync(cancellationToken);
+                await oConn.OpenAsync(cancellationToken).ConfigureAwait(false);
 
-            Command oCMD = oData.GetCM(oConn, sSQL);
+            await using Command oCMD = oData.GetCM(oConn, sSQL);
             foreach (var p in pParams)
                 oCMD.Parameters.Add(p.ParameterName, p.Value ?? DBNull.Value);
 
-            await using DbDataReader reader = await oCMD.ExecuteReaderAsync();
-            return await reader.ToDataTableAsync(cancellationToken);
+            await using DbDataReader reader = await oCMD.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            return await reader.ToDataTableAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             if (closeConnection)
-                await oConn.CloseAsync();
+            {
+                await oConn.CloseAsync().ConfigureAwait(false);
+                await oConn.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 
@@ -419,23 +315,41 @@ public class DB : IDisposable
         try
         {
             if (oConn.State == ConnectionState.Closed)
-                await oConn.OpenAsync(cancellationToken);
+                await oConn.OpenAsync(cancellationToken).ConfigureAwait(false);
 
-            Command oCMD = oData.GetCM(oConn, sSQL);
+            await using Command oCMD = oData.GetCM(oConn, sSQL);
             oCMD.CommandType = CommandType.StoredProcedure;
+            var addedParams = new List<(Parameter source, Parameter created)>(pParams.Length);
             foreach (var p in pParams)
             {
-                Parameter oP = oData.CreateParameter(oConn, p.DbType, p.Direction, p.ParameterName, p.Value);
-                oCMD.Parameters.Add(oP.ParameterName, oP.Value ?? DBNull.Value);
+                Parameter oP = oData.CreateParameter(oConn, p.DbType, p.Direction, p.ParameterName, p.Value ?? DBNull.Value);
+                if (p.Size > 0)
+                    oP.Size = p.Size;
+                oCMD.Parameters.Add(oP);
+                addedParams.Add((p, oP));
             }
 
-            await using DbDataReader reader = await oCMD.ExecuteReaderAsync();
-            return await reader.ToDataTableAsync(cancellationToken);
+            DataTable? result;
+            await using (DbDataReader reader = await oCMD.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+            {
+                result = await reader.ToDataTableAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            foreach (var (source, created) in addedParams)
+            {
+                if (source.Direction is ParameterDirection.Output or ParameterDirection.InputOutput or ParameterDirection.ReturnValue)
+                    source.Value = created.Value;
+            }
+
+            return result;
         }
         finally
         {
             if (closeConnection)
-                await oConn.CloseAsync();
+            {
+                await oConn.CloseAsync().ConfigureAwait(false);
+                await oConn.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 
@@ -450,18 +364,21 @@ public class DB : IDisposable
         try
         {
             if (oConn.State == ConnectionState.Closed)
-                await oConn.OpenAsync(cancellationToken);
+                await oConn.OpenAsync(cancellationToken).ConfigureAwait(false);
 
-            Command oCMD = oData.GetCM(oConn, sSQL);
+            await using Command oCMD = oData.GetCM(oConn, sSQL);
             oCMD.CommandType = CommandType.StoredProcedure;
 
-            await using DbDataReader reader = await oCMD.ExecuteReaderAsync();
-            return await reader.ToDataTableAsync(cancellationToken);
+            await using DbDataReader reader = await oCMD.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            return await reader.ToDataTableAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             if (closeConnection)
-                await oConn.CloseAsync();
+            {
+                await oConn.CloseAsync().ConfigureAwait(false);
+                await oConn.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 
@@ -476,16 +393,19 @@ public class DB : IDisposable
         try
         {
             if (oConn.State == ConnectionState.Closed)
-                await oConn.OpenAsync(cancellationToken);
+                await oConn.OpenAsync(cancellationToken).ConfigureAwait(false);
 
-            Command oCMD = oData.GetCM(oConn, sSQL, parameters);
-            await using DbDataReader reader = await oCMD.ExecuteReaderAsync();
-            return await reader.ToDataTableAsync(cancellationToken);
+            await using Command oCMD = oData.GetCM(oConn, sSQL, parameters);
+            await using DbDataReader reader = await oCMD.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            return await reader.ToDataTableAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             if (closeConnection)
-                await oConn.CloseAsync();
+            {
+                await oConn.CloseAsync().ConfigureAwait(false);
+                await oConn.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 
@@ -500,15 +420,18 @@ public class DB : IDisposable
         try
         {
             if (oConn.State == ConnectionState.Closed)
-                await oConn.OpenAsync(cancellationToken);
+                await oConn.OpenAsync(cancellationToken).ConfigureAwait(false);
 
-            Command oCMD = oData.GetCM(oConn, sSQL, parameters);
-            return await oCMD.ExecuteNonQueryAsync(cancellationToken);
+            await using Command oCMD = oData.GetCM(oConn, sSQL, parameters);
+            return await oCMD.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             if (closeConnection)
-                await oConn.CloseAsync();
+            {
+                await oConn.CloseAsync().ConfigureAwait(false);
+                await oConn.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 }
