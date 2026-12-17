@@ -100,7 +100,52 @@ public class Parameter
     public object Value
     {
         get { return parameter.Value; }
-        set { parameter.Value = value; }
+        set { parameter.Value = NormalizeValue(value); }
+    }
+
+    private static object? NormalizeValue(object? value)
+    {
+        if (value is null || value is DBNull)
+            return value;
+
+        if (value is Newtonsoft.Json.Linq.JValue jValue)
+        {
+            object? inner = jValue.Value;
+            if (inner is null)
+                return DBNull.Value;
+            if (inner is Uri uri)
+                return uri.ToString();
+            return inner;
+        }
+
+        if (value is Newtonsoft.Json.Linq.JToken jToken)
+        {
+            return jToken.Type == Newtonsoft.Json.Linq.JTokenType.Null || jToken.Type == Newtonsoft.Json.Linq.JTokenType.Undefined
+                ? DBNull.Value
+                : jToken.ToString(Newtonsoft.Json.Formatting.None);
+        }
+
+        if (value is System.Text.Json.JsonElement jsonElement)
+        {
+            return jsonElement.ValueKind switch
+            {
+                System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined => DBNull.Value,
+                System.Text.Json.JsonValueKind.String => (object?)jsonElement.GetString() ?? DBNull.Value,
+                System.Text.Json.JsonValueKind.True => true,
+                System.Text.Json.JsonValueKind.False => false,
+                System.Text.Json.JsonValueKind.Number => jsonElement.TryGetInt64(out long l)
+                    ? l
+                    : jsonElement.TryGetDecimal(out decimal d)
+                        ? d
+                        : jsonElement.GetDouble(),
+                _ => jsonElement.GetRawText()
+            };
+        }
+
+        if (value is Uri rawUri)
+            return rawUri.ToString();
+
+        return value;
     }
     /// <summary>
     /// 
