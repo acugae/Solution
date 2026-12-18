@@ -1,5 +1,5 @@
+using System.IO.Compression;
 using System.Text;
-using ICSharpCode.SharpZipLib.Zip;
 using Solution.IO;
 
 namespace Solution.Tests;
@@ -29,12 +29,12 @@ public class ZipTests
     public void UnZip_RejectsPathTraversalEntries()
     {
         using var archive = new MemoryStream();
-        using (var writer = new ZipOutputStream(archive))
+        using (var zipArchive = new ZipArchive(archive, ZipArchiveMode.Create, leaveOpen: true))
         {
-            writer.PutNextEntry(new ZipEntry("../unsafe.txt"));
+            var entry = zipArchive.CreateEntry("../unsafe.txt");
+            using var entryStream = entry.Open();
             var content = Encoding.UTF8.GetBytes("unsafe");
-            writer.Write(content, 0, content.Length);
-            writer.Finish();
+            entryStream.Write(content, 0, content.Length);
         }
 
         Assert.Throws<InvalidOperationException>(() => new ZIP().UnZip(archive.ToArray()));

@@ -7,7 +7,7 @@ dotnet build Solution.slnx
 dotnet test Solution.Tests/Solution.Tests.csproj
 ```
 
-The project targets **.NET 10.0** and generates a NuGet package on build (`GeneratePackageOnBuild`). Output goes to `bin\` (flat, no TFM subdirectory). Unit and security regression tests live in `Solution.Tests/` (`xUnit`).
+The project targets **.NET 11.0** and generates a NuGet package on build (`GeneratePackageOnBuild`). Output goes to `bin\` (flat, no TFM subdirectory). Unit and security regression tests live in `Solution.Tests/` (`xUnit`).
 
 ## Architecture
 

@@ -707,7 +707,7 @@ string json = myObject.ToJson();
 
 ## 📋 Requirements
 
-- .NET 10.0 or higher
+- .NET 11.0 or higher
 
 ## 📄 License
 
