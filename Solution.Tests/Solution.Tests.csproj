@@ -1,5 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+	<OutputType>Exe</OutputType>
 	<TargetFramework>net11.0</TargetFramework>
 	<ImplicitUsings>enable</ImplicitUsings>
 	<Nullable>enable</Nullable>
@@ -7,13 +8,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-	<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+	<!-- Pin di sicurezza: sovrascrive la 10.0.10 transitiva di NPOI 2.8.1 (GHSA-7hqp-7c5m-4vq6, GHSA-c399-9853-6jmj, GHSA-r955-8q5j-3h83) -->
 	<PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.1" />
-	<PackageReference Include="xunit" Version="2.9.3" />
-	<PackageReference Include="xunit.runner.visualstudio" Version="4.0.2">
-	  <PrivateAssets>all</PrivateAssets>
-	  <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-	</PackageReference>
+	<PackageReference Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
 
   <ItemGroup>

@@ -26,7 +26,6 @@ global using Solution.Data.Provider;
 global using Solution.IO;
 global using Solution.Reflection;
 
-global using ICSharpCode.SharpZipLib.Zip;
 global using iTextSharp.text;
 global using iTextSharp.text.pdf;
 global using Microsoft.AspNetCore.Http;

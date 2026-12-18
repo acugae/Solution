@@ -50,19 +50,14 @@ public class ZIP
     public byte[] Zip(Dictionary<string, byte[]> files)
     {
         using var outputMemStream = new MemoryStream();
-        using (var zipStream = new ZipOutputStream(outputMemStream))
+        using (var archive = new ZipArchive(outputMemStream, ZipArchiveMode.Create, leaveOpen: true))
         {
-            zipStream.IsStreamOwner = false;
-            zipStream.SetLevel(6);
             foreach (var file in files)
             {
-                zipStream.PutNextEntry(new ZipEntry(file.Key)
-                {
-                    Size = file.Value.Length
-                });
-                zipStream.Write(file.Value, 0, file.Value.Length);
+                var entry = archive.CreateEntry(file.Key, CompressionLevel.Optimal);
+                using var entryStream = entry.Open();
+                entryStream.Write(file.Value, 0, file.Value.Length);
             }
-            zipStream.Finish();
         }
         return outputMemStream.ToArray();
     }
@@ -75,12 +70,11 @@ public class ZIP
         byte[] buffer = new byte[8192];
         
         using (var inputStream = new MemoryStream(ZipFile))
-        using (ZipInputStream zipStream = new ZipInputStream(inputStream))
+        using (var archive = new ZipArchive(inputStream, ZipArchiveMode.Read))
         {
-            ZipEntry currentEntry;
-            while ((currentEntry = zipStream.GetNextEntry()) != null)
+            foreach (var currentEntry in archive.Entries)
             {
-                if (currentEntry.IsDirectory)
+                if (string.IsNullOrEmpty(currentEntry.Name) && (currentEntry.FullName.EndsWith('/') || currentEntry.FullName.EndsWith('\\')))
                     continue;
 
                 // Protezione Zip Bomb: verifica numero file
@@ -89,7 +83,7 @@ public class ZIP
                     throw new InvalidOperationException($"Zip bomb protection: exceeded maximum file count ({MaxFileCount})");
                 
                 // Protezione Path Traversal: verifica nome file (inclusi path radicati, drive-relative, NUL e traversal)
-                string entryName = currentEntry.Name;
+                string entryName = currentEntry.FullName;
                 if (string.IsNullOrWhiteSpace(entryName)
                     || entryName.Contains('\0')
                     || entryName.Contains("..")
@@ -102,9 +96,10 @@ public class ZIP
                 }
 
                 // Protezione Zip Bomb reale: conta i byte effettivamente decompressi (non l'header Size)
+                using var entryStream = currentEntry.Open();
                 using var entryMs = new MemoryStream();
                 int bytesRead;
-                while ((bytesRead = zipStream.Read(buffer, 0, buffer.Length)) > 0)
+                while ((bytesRead = entryStream.Read(buffer, 0, buffer.Length)) > 0)
                 {
                     totalExtracted += bytesRead;
                     if (totalExtracted > MaxExtractSize)
@@ -112,7 +107,7 @@ public class ZIP
                     entryMs.Write(buffer, 0, bytesRead);
                 }
 
-                oResult[currentEntry.Name] = entryMs.ToArray();
+                oResult[entryName] = entryMs.ToArray();
             }
         }
         return oResult;

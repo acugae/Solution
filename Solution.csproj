@@ -48,7 +48,7 @@
 
   <ItemGroup>
     <PackageReference Include="iTextSharp.LGPLv2.Core" Version="3.8.9" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.1" />
+    <!-- Pin di sicurezza: sovrascrive la 10.0.15 transitiva di Microsoft.Data.SqlClient 8.0.0 (GHSA-jhxf-6qff-p2jg) -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
@@ -57,7 +57,7 @@
     <PackageReference Include="Npgsql" Version="11.0.0" />
     <PackageReference Include="NPOI" Version="2.8.1" />
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
-    <PackageReference Include="System.DirectoryServices" Version="11.0.1" />
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
   </ItemGroup>
 
   <ItemGroup>
